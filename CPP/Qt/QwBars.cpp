@@ -5,6 +5,7 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
 #include <QtWidgets/QAbstractItemView>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QStyledItemDelegate>
 #include <QtWidgets/QToolTip>
@@ -13,6 +14,7 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 
 static const int k_IconRole = Qt::UserRole + 1;
 static const int k_IndentRole = Qt::UserRole + 2;
@@ -27,18 +29,21 @@ public:
   HIMAGELIST Images = NULL;
   CIconDelegate(QObject *parent): QStyledItemDelegate(parent) {}
   QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override
-    { return QSize(100, qMax(QFontMetrics(o.font).height(), 16) + 2); }
+    { return QSize(100, qMax(QFontMetrics(o.font).height(), 16) + (g_QwTheme.Native ? 10 : 2)); }
   void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override
   {
     const bool sel = (o.state & (QStyle::State_Selected | QStyle::State_MouseOver)) != 0;
     if (sel)
-      p->fillRect(o.rect, QColor(0x00, 0x78, 0xD7));
+      p->fillRect(o.rect, g_QwTheme.Native ? g_QwTheme.Accent : QColor(0x00, 0x78, 0xD7));
     int x = o.rect.x() + 3 + i.data(k_IndentRole).toInt() * 10;
     const int icon = i.data(k_IconRole).toInt();
     if (Images && icon >= 0)
       p->drawPixmap(QRect(x, o.rect.y() + (o.rect.height() - 16) / 2, 16, 16), Qw_ImageListPixmap(Images, icon));
     x += 16 + 5;
-    p->setPen(sel ? Qt::white : Qt::black);
+    if (g_QwTheme.Native)
+      p->setPen(sel ? g_QwTheme.AccentText : g_QwTheme.Text);
+    else
+      p->setPen(sel ? Qt::white : Qt::black);
     p->setFont(o.font);
     p->drawText(QRect(x, o.rect.y(), o.rect.right() - x, o.rect.height()),
         Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, i.data(Qt::DisplayRole).toString());
@@ -132,8 +137,15 @@ public:
     }
   }
 
+  int PreferredHeight() const { return fontMetrics().height() + (g_QwTheme.Native ? 14 : 8); }
+
   void PlaceEdit()
   {
+    if (g_QwTheme.Native)
+    {
+      Edit->setGeometry(28, 3, width() - 28 - 28, height() - 6);
+      return;
+    }
     const int button = 20;
     Edit->setGeometry(25, 2, width() - 25 - button, height() - 4);
   }
@@ -186,6 +198,17 @@ protected:
     QPainter p(this);
     const bool hot = underMouse();
     const QRect r = rect();
+    if (g_QwTheme.Native)
+    {
+      Qw_NativeField(&p, r, isEnabled(), hasFocus());
+      const QRect b(r.right() - 27, 2, 26, r.height() - 4);
+      if (b.contains(mapFromGlobal(QCursor::pos())) || PopupIsOpen)
+        Qw_NativeBox(&p, b, g_QwTheme.Hot, QColor(), 4);
+      Qw_DrawArrow(&p, b, true, g_QwTheme.Text);
+      if (Delegate->Images && EditIcon >= 0)
+        p.drawPixmap(QRect(8, (height() - 16) / 2, 16, 16), Qw_ImageListPixmap(Delegate->Images, EditIcon));
+      return;
+    }
     p.fillRect(r, hasFocus() ? QColor(0x00, 0x78, 0xD7) : hot ? QColor(0x17, 0x17, 0x17) : QColor(0x7A, 0x7A, 0x7A));
     p.fillRect(r.adjusted(1, 1, -1, -1), Qt::white);
     const QRect b(r.right() - 18, 1, 18, r.height() - 2);
@@ -206,7 +229,7 @@ HWND Qw_CreateComboEx(QWidget *parentWidget, HWND parent, int id)
 {
   CComboEx *c = new CComboEx(parentWidget);
   c->setFont(Qw_FontUi());
-  c->resize(100, QFontMetrics(c->font()).height() + 8);
+  c->resize(100, c->PreferredHeight());
   HWND h = Qw_NewHandle(kQw_ComboEx, c, parent, id, 0);
   c->EditHandle = Qw_NewHandle(kQw_Edit, c->Edit, h, 1001, 0);
   return h;
@@ -341,28 +364,32 @@ public:
   {
     const QSize icon = IconSize();
     if (!HasText())
-      return icon + QSize(7, 6);
+      return icon + (g_QwTheme.Native ? QSize(14, 14) : QSize(7, 6));
     int w = icon.width();
     for (const CToolButton &b: Buttons)
       w = qMax(w, fontMetrics().horizontalAdvance(b.Text));
+    if (g_QwTheme.Native)
+      return QSize(w + 18, icon.height() + fontMetrics().height() + 14);
     return QSize(w + 9, icon.height() + fontMetrics().height() + 7);
   }
   // it returns the height
   int DoLayout(int width)
   {
     const QSize s = ButtonSize();
-    int x = 0, y = 2;
+    const bool native = g_QwTheme.Native && !IsStandard;
+    const int start = native ? 4 : 0;
+    int x = start, y = native ? 4 : 2;
     for (CToolButton &b: Buttons)
     {
-      if (x != 0 && x + s.width() > width && (Style & TBSTYLE_WRAPABLE))
+      if (x != start && x + s.width() > width && (Style & TBSTYLE_WRAPABLE))
       {
-        x = 0;
+        x = start;
         y += s.height();
       }
       b.Rect = QRect(QPoint(x, y), s);
-      x += s.width();
+      x += s.width() + (native ? 2 : 0);
     }
-    return y + s.height() + 2;
+    return y + s.height() + (native ? 4 : 2);
   }
 protected:
   int ButtonAt(const QPoint &p) const
@@ -436,22 +463,30 @@ protected:
       const bool down = (Pressed == (int)i && Hot == (int)i);
       if (b.Enabled && (down || (Hot == (int)i && Pressed < 0)))
       {
-        p.fillRect(b.Rect, down ? QColor(0x00, 0x54, 0x99) : QColor(0x00, 0x78, 0xD7));
-        p.fillRect(b.Rect.adjusted(1, 1, -1, -1), down ? QColor(0xCC, 0xE4, 0xF7) : QColor(0xE5, 0xF1, 0xFB));
+        if (g_QwTheme.Native)
+          Qw_NativeBox(&p, b.Rect, down ? g_QwTheme.Down : g_QwTheme.Hot, QColor());
+        else
+        {
+          p.fillRect(b.Rect, down ? QColor(0x00, 0x54, 0x99) : QColor(0x00, 0x78, 0xD7));
+          p.fillRect(b.Rect.adjusted(1, 1, -1, -1), down ? QColor(0xCC, 0xE4, 0xF7) : QColor(0xE5, 0xF1, 0xFB));
+        }
       }
       const QRect r(b.Rect.x() + (b.Rect.width() - icon.width()) / 2,
-          b.Rect.y() + (hasText ? 3 : (b.Rect.height() - icon.height()) / 2), icon.width(), icon.height());
-      const QPixmap pix = IsStandard ? Qw_UpFolderPixmap() : Qw_ImageListPixmap(Images, b.Image);
+          b.Rect.y() + (hasText ? (g_QwTheme.Native ? 6 : 3) : (b.Rect.height() - icon.height()) / 2), icon.width(), icon.height());
+      const QPixmap pix = IsStandard ? Qw_UpFolderPixmap() : Qw_ThemedIcon(Qw_ImageListPixmap(Images, b.Image));
       if (!pix.isNull())
         p.drawPixmap(r, pix);
       if (hasText)
       {
-        p.setPen(b.Enabled ? Qt::black : Qt::gray);
+        if (g_QwTheme.Native)
+          p.setPen(b.Enabled ? g_QwTheme.Text : g_QwTheme.Gray);
+        else
+          p.setPen(b.Enabled ? Qt::black : Qt::gray);
         p.drawText(QRect(b.Rect.x(), r.bottom() + 2, b.Rect.width(), fontMetrics().height() + 2),
             Qt::AlignHCenter | Qt::AlignTop | Qt::TextSingleLine, b.Text);
       }
     }
-    if (!(Style & CCS_NODIVIDER))
+    if (!(Style & CCS_NODIVIDER) && !g_QwTheme.Native)
     {
       p.fillRect(QRect(0, 0, width(), 1), QColor(0xD7, 0xD7, 0xD7));
       p.fillRect(QRect(0, 1, width(), 1), Qt::white);
@@ -558,7 +593,7 @@ public:
     for (const CBand &b: Bands)
       if (Qw_IsAlive(b.Child))
         h = qMax(h, b.Child->W->height());
-    return h + 4;
+    return h + (g_QwTheme.Native ? 10 : 4);
   }
   void DoLayout()
   {
@@ -572,7 +607,7 @@ public:
       const bool last = (i + 1 == Bands.size());
       int width = last ? qMax(b.MinWidth, this->width() - x - 4) : b.Width;
       // CToolbar draws the buttons from (y = 2)
-      w->setGeometry(x, 2 + (BarHeight() - 4 - w->height()) / 2, width, w->height());
+      w->setGeometry(x, (BarHeight() - w->height()) / 2, width, w->height());
       x += width + 6;
     }
   }
@@ -643,14 +678,19 @@ public:
   {
     setCursor(Qt::ArrowCursor);
     setFont(Qw_FontUi());
-    resize(100, fontMetrics().height() + 8);
+    UpdateHeight();
   }
+  void UpdateHeight() { resize(width(), fontMetrics().height() + (g_QwTheme.Native ? 12 : 8)); }
 protected:
   void paintEvent(QPaintEvent *) override
   {
     QPainter p(this);
-    p.fillRect(QRect(0, 0, width(), 1), QColor(0xD7, 0xD7, 0xD7));
-    p.setPen(Qt::black);
+    const bool native = g_QwTheme.Native;
+    const QColor line = native ? g_QwTheme.Line : QColor(0xD7, 0xD7, 0xD7);
+    const int pad = native ? 8 : 3;
+    if (!native) // the list has a frame
+      p.fillRect(QRect(0, 0, width(), 1), line);
+    p.setPen(native ? g_QwTheme.Text : QColor(Qt::black));
     int x = 0;
     for (size_t i = 0; i < Edges.size(); i++)
     {
@@ -664,10 +704,10 @@ protected:
           s.remove(0, 1);
           align = Qt::AlignHCenter;
         }
-        p.drawText(QRect(x + 3, 1, right - x - 6, height() - 1), align | Qt::AlignVCenter | Qt::TextSingleLine, s);
+        p.drawText(QRect(x + pad, 1, right - x - pad * 2, height() - 1), align | Qt::AlignVCenter | Qt::TextSingleLine, s);
       }
       if (Edges[i] >= 0)
-        p.fillRect(QRect(right, 3, 1, height() - 5), QColor(0xD7, 0xD7, 0xD7));
+        p.fillRect(native ? QRect(right, 7, 1, height() - 14) : QRect(right, 3, 1, height() - 5), line);
       x = right + 2;
     }
   }
@@ -716,4 +756,33 @@ bool Qw_StatusProc(HWND h, UINT msg, WPARAM w, LPARAM l, LRESULT &result)
     case SB_SIMPLE: return true;
   }
   return false;
+}
+
+void Qw_BarsThemeWasChanged()
+{
+  const QWidgetList widgets = QApplication::allWidgets();
+  for (QWidget *w: widgets)
+  {
+    if (CComboEx *c = dynamic_cast<CComboEx *>(w))
+    {
+      c->resize(c->width(), c->PreferredHeight());
+      c->PlaceEdit();
+    }
+    else if (CStatusBar *s = dynamic_cast<CStatusBar *>(w))
+      s->UpdateHeight();
+    else if (CToolbar *t = dynamic_cast<CToolbar *>(w))
+    {
+      const int height = t->DoLayout(t->IsStandard ? 1 << 20 : t->width());
+      if (t->IsStandard)
+        t->resize(t->ButtonSize().width(), height);
+    }
+  }
+  for (QWidget *w: widgets)
+    if (CRebar *r = dynamic_cast<CRebar *>(w))
+    {
+      if (r->Bands.size() > 1 && r->Bands[0].Child && r->Bands[0].Child->Kind == kQw_Toolbar && Qw_IsAlive(r->Bands[0].Child))
+        r->Bands[0].MinWidth = r->Bands[0].Width = static_cast<CToolbar *>(r->Bands[0].Child->W.data())->ButtonSize().width();
+      r->resize(r->width(), r->BarHeight());
+      r->DoLayout();
+    }
 }

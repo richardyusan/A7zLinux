@@ -36,6 +36,7 @@ Drag from archive to another program:
 #include <unistd.h>
 
 #include "QwImpl.h"
+#include "QwTheme.h"
 
 #include "../7zip/UI/FileManager/StdAfx.h"
 
@@ -291,10 +292,10 @@ static QPixmap GetDragPixmap(const UString &name, bool isDir, unsigned numItems)
   pix.fill(Qt::transparent);
   QPainter p(&pix);
   p.setOpacity(0.7);
-  p.fillRect(pix.rect(), QColor(204, 232, 255));
+  p.fillRect(pix.rect(), g_QwTheme.Native ? g_QwTheme.Accent : QColor(204, 232, 255));
   p.drawPixmap(1, (h - 16) / 2, Qw_ImageListPixmap(list, info.iIcon));
   p.setFont(font);
-  p.setPen(Qt::black);
+  p.setPen(g_QwTheme.Native ? g_QwTheme.AccentText : QColor(Qt::black));
   p.drawText(QRect(21, 0, pix.width() - 21, h), Qt::AlignVCenter | Qt::AlignLeft, text);
   return pix;
 }

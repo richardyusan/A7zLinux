@@ -3,7 +3,6 @@
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QMimeDatabase>
-#include <QtCore/QProcess>
 #include <QtCore/QSet>
 #include <QtCore/QStorageInfo>
 #include <QtGui/QBitmap>
@@ -13,6 +12,7 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 #include "LinuxMounts.h"
 #include "../7zip/UI/FileManager/resource.h"
 #include "../7zip/UI/FileManager/AboutDialogRes.h"
@@ -52,6 +52,8 @@ QIcon Qw_LoadIco(const QString &path)
   return icon;
 }
 
+static void InitTheme(bool force = false);
+
 QIcon Qw_AppIcon()
 {
   static QIcon icon;
@@ -62,8 +64,54 @@ QIcon Qw_AppIcon()
 
 QPixmap Qw_LogoPixmap() { return QPixmap::fromImage(QImage(QStringLiteral(":/ico/7zipLogo.ico"))); }
 
+QPixmap Qw_ThemedIcon(const QPixmap &p)
+{
+  if (!g_QwTheme.Native || !g_QwTheme.Dark || p.isNull())
+    return p;
+  QImage image = p.toImage().convertToFormat(QImage::Format_ARGB32);
+  for (int y = 0; y < image.height(); y++)
+  {
+    QRgb *line = reinterpret_cast<QRgb *>(image.scanLine(y));
+    for (int x = 0; x < image.width(); x++)
+    {
+      const QColor c = QColor::fromRgba(line[x]);
+      // only dark blue and dark green parts must be changed
+      if (c.alpha() == 0 || c.hslSaturationF() < 0.4 || qGray(line[x]) > 90 || c.red() > c.green() + c.blue())
+        continue;
+      line[x] = QColor::fromHslF(c.hslHueF(), c.hslSaturationF() * 0.85f, 0.62f, c.alphaF()).rgba();
+    }
+  }
+  return QPixmap::fromImage(image);
+}
+
+// symbolic icon with the color of text
+static QPixmap GetSymbolic(const QString &name, const QColor &color)
+{
+  const qreal dpr = qApp->devicePixelRatio();
+  QPixmap p = QIcon::fromTheme(name).pixmap(QSize(16, 16), dpr);
+  if (p.isNull())
+    return p;
+  QPainter q(&p);
+  q.setCompositionMode(QPainter::CompositionMode_SourceIn);
+  q.fillRect(QRect(0, 0, 64, 64), color);
+  return p;
+}
+
 QPixmap Qw_UpFolderPixmap()
 {
+  if (g_QwTheme.Native)
+  {
+    static QPixmap native;
+    static QColor color;
+    if (native.isNull() || color != g_QwTheme.Text)
+    {
+      color = g_QwTheme.Text;
+      InitTheme();
+      native = GetSymbolic(QStringLiteral("go-up-symbolic"), color);
+    }
+    if (!native.isNull())
+      return native;
+  }
   static QPixmap p;
   if (p.isNull())
     p = QPixmap(QStringLiteral(":/icons/folder-up-16.png"));
@@ -81,6 +129,17 @@ QPixmap Qw_MessageIcon(UINT type)
     case MB_ICONINFORMATION: name = "msg-info"; break;
     default: return QPixmap();
   }
+  if (g_QwTheme.Native)
+  {
+    InitTheme();
+    const QIcon icon = QIcon::fromTheme(
+        type == MB_ICONERROR ? QStringLiteral("dialog-error") :
+        type == MB_ICONQUESTION ? QStringLiteral("dialog-question") :
+        type == MB_ICONWARNING ? QStringLiteral("dialog-warning") : QStringLiteral("dialog-information"));
+    const QPixmap p = icon.pixmap(QSize(32, 32), qApp->devicePixelRatio());
+    if (!p.isNull())
+      return p;
+  }
   return QPixmap(QStringLiteral(":/icons/%1-32.png").arg(QLatin1String(name)));
 }
 
@@ -88,7 +147,7 @@ void Qw_DrawIconTinted(QPainter *p, const QRect &r, const QPixmap &pix, bool sel
 {
   if (pix.isNull())
     return;
-  if (!selected)
+  if (!selected || g_QwTheme.Native)
   {
     p->drawPixmap(r, pix);
     return;
@@ -96,7 +155,9 @@ void Qw_DrawIconTinted(QPainter *p, const QRect &r, const QPixmap &pix, bool sel
   QImage image = pix.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
   QPainter q(&image);
   q.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-  q.fillRect(image.rect(), QColor(0x00, 0x78, 0xD7, 110));
+  QColor tint = g_QwTheme.Native ? g_QwTheme.Accent : QColor(0x00, 0x78, 0xD7);
+  tint.setAlpha(110);
+  q.fillRect(image.rect(), tint);
   q.end();
   p->drawImage(r, image);
 }
@@ -115,13 +176,82 @@ static int AddSysIcon(const QString &key, const QIcon &icon)
   return i;
 }
 
+static QIcon LoadNamedIcon(const QString &key);
+
 int Qw_SysIconIndex(const char *name)
 {
   if (g_SysIcons.isEmpty())
-    AddSysIcon(QStringLiteral("file"), LoadPngIcon(QStringLiteral("file"))); // index 0 is default icon
+    AddSysIcon(QStringLiteral("file"), LoadNamedIcon(QStringLiteral("file"))); // index 0 is default icon
   const QString key = QLatin1String(name);
   const int i = g_SysIconMap.value(key, -1);
-  return i >= 0 ? i : AddSysIcon(key, LoadPngIcon(key));
+  return i >= 0 ? i : AddSysIcon(key, LoadNamedIcon(key));
+}
+
+static void InitTheme(bool force)
+{
+  static bool wasInit = false;
+  if (wasInit && !force)
+    return;
+  wasInit = true;
+  QStringList names;
+  names << g_QwTheme.IconTheme << QIcon::themeName();
+  names << QStringLiteral("Yaru") << QStringLiteral("Humanity") << QStringLiteral("breeze") << QStringLiteral("Adwaita");
+  for (const QString &n: std::as_const(names))
+  {
+    if (n.isEmpty())
+      continue;
+    QIcon::setThemeName(n);
+    if (QIcon::hasThemeIcon(QStringLiteral("text-x-generic")))
+      return;
+  }
+}
+
+static const struct { const char *Name; const char *Theme[3]; } k_NamedIcons[] =
+{
+  { "file",      { "text-x-generic-template", "unknown", "text-x-generic" } },
+  { "text",      { "text-x-generic", NULL, NULL } },
+  { "exe",       { "application-x-executable", NULL, NULL } },
+  { "folder",    { "folder", "inode-directory", NULL } },
+  { "drive",     { "drive-harddisk", NULL, NULL } },
+  { "usb",       { "drive-removable-media", "drive-harddisk-usb", NULL } },
+  { "cdrom",     { "media-optical", "drive-optical", NULL } },
+  { "network",   { "network-workgroup", "folder-remote", NULL } },
+  { "computer",  { "computer", NULL, NULL } },
+  { "documents", { "folder-documents", "folder", NULL } }
+};
+
+// native look uses the icons of the desktop
+static QIcon LoadNamedIcon(const QString &key)
+{
+  if (g_QwTheme.Native)
+  {
+    InitTheme();
+    for (const auto &n: k_NamedIcons)
+      if (key == QLatin1String(n.Name))
+        for (const char *name: n.Theme)
+          if (name)
+          {
+            const QIcon icon = QIcon::fromTheme(QLatin1String(name));
+            if (!icon.isNull() && !icon.pixmap(16).isNull())
+              return icon;
+          }
+  }
+  return LoadPngIcon(key);
+}
+
+void Qw_IconsThemeWasChanged()
+{
+  InitTheme(true);
+  for (const auto &n: k_NamedIcons)
+  {
+    const QString key = QLatin1String(n.Name);
+    const int i = g_SysIconMap.value(key, -1);
+    if (i >= 0)
+      g_SysIcons[i] = LoadNamedIcon(key);
+  }
+  for (HIMAGELIST list: g_SysLists)
+    if (list)
+      list->Items.clear();
 }
 
 static HIMAGELIST GetSysList(bool isSmall)
@@ -155,30 +285,6 @@ static const struct { const char *Ext; const char *Icon; } k_ArcExts[] =
   { "vhd", "vhd" }, { "vhdx", "vhd" }, { "fat", "fat" }, { "ntfs", "ntfs" }, { "xz", "xz" }, { "txz", "xz" },
   { "squashfs", "squashfs" }, { "apfs", "apfs" }, { "zst", "zst" }, { "tzst", "zst" }
 };
-
-static void InitTheme()
-{
-  static bool wasInit = false;
-  if (wasInit)
-    return;
-  wasInit = true;
-  if (!QIcon::themeName().isEmpty() && QIcon::hasThemeIcon(QStringLiteral("text-x-generic")))
-    return;
-  QStringList names;
-  QProcess p;
-  p.start(QStringLiteral("gsettings"), { QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("icon-theme") });
-  if (p.waitForFinished(500))
-    names << QString::fromUtf8(p.readAllStandardOutput()).trimmed().remove(QLatin1Char('\''));
-  names << QStringLiteral("Yaru") << QStringLiteral("Humanity") << QStringLiteral("breeze") << QStringLiteral("Adwaita");
-  for (const QString &n: std::as_const(names))
-  {
-    if (n.isEmpty())
-      continue;
-    QIcon::setThemeName(n);
-    if (QIcon::hasThemeIcon(QStringLiteral("text-x-generic")))
-      return;
-  }
-}
 
 static int GetFileIconIndex(const QString &name)
 {

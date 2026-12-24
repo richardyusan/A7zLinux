@@ -16,6 +16,7 @@
 #include <QtWidgets/QVBoxLayout>
 
 #include "QwImpl.h"
+#include "QwTheme.h"
 
 #include "../Common/StringConvert.h"
 #include "../Windows/DLL.h"
@@ -42,7 +43,12 @@ protected:
     const QUrl full = source().isEmpty() ? url : source().resolved(url);
     QString s = ReadPage(QDir::cleanPath(full.path()));
     if (full.path().endsWith(QLatin1String(".css")))
+    {
       s += "\nbody { font-size: 13px; }";
+      if (g_QwTheme.Native)
+        s += QString("\nbody, p, td, th, li, dt, dd, h1, h2, h3, h4, pre { color: %1; background-color: %2; }\ndiv { background-color: %4; }\na, a:link, a:visited { color: %3; }")
+            .arg(g_QwTheme.Text.name(), g_QwTheme.Base.name(), g_QwTheme.Link.name(), g_QwTheme.Button.name());
+    }
     return s;
   }
 };

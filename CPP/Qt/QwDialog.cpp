@@ -11,6 +11,7 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 #include "Resources.h"
 #include "../7zip/UI/FileManager/LangUtils.h"
 
@@ -42,8 +43,6 @@ const int k_ApplyButtonId = 0x3021;
 static QHash<HWND, CDialogState *> g_Dialogs;
 static QHash<HWND, CSheet *> g_Sheets;
 
-static int UnitsX(int v) { return (v * 6 + 2) / 4; }
-static int UnitsY(int v) { return (v * 13 + 4) / 8; }
 
 // ---------- window of dialog ----------
 
@@ -417,14 +416,14 @@ HWND Qw_CreateDialogWindow(int templateId, HWND parent, DLGPROC proc, LPARAM par
   w->setWindowTitle(title ? Qw_Str(title) : Qw_Str(t->Caption));
   if (!pageParent)
     w->setWindowIcon(Qw_AppIcon());
-  w->resize(UnitsX(t->W), UnitsY(t->H));
+  w->resize(Qw_UnitsX(t->W), Qw_UnitsY(t->H));
 
   for (const CQwDlgItem *i = t->Items; i->Class; i++)
   {
-    const int x = UnitsX(i->X);
-    const int y = UnitsY(i->Y);
+    const int x = Qw_UnitsX(i->X);
+    const int y = Qw_UnitsY(i->Y);
     HWND c = Qw_CreateControl(Qw_Str(i->Class), Qw_Str(i->Text), (LONG_PTR)(i->Style | WS_CHILD | WS_VISIBLE), 0,
-        QRect(x, y, UnitsX(i->W), UnitsY(i->H)), h, i->Id);
+        QRect(x, y, Qw_UnitsX(i->W), Qw_UnitsY(i->H)), h, i->Id);
     if (c)
       c->W->show();
   }
@@ -599,10 +598,10 @@ HWND GetNextDlgGroupItem(HWND h, HWND ctl, BOOL previous) { return GetNextDlgTab
 
 BOOL MapDialogRect(HWND, LPRECT r)
 {
-  r->left = UnitsX(r->left);
-  r->right = UnitsX(r->right);
-  r->top = UnitsY(r->top);
-  r->bottom = UnitsY(r->bottom);
+  r->left = Qw_UnitsX(r->left);
+  r->right = Qw_UnitsX(r->right);
+  r->top = Qw_UnitsY(r->top);
+  r->bottom = Qw_UnitsY(r->bottom);
   return TRUE;
 }
 
@@ -639,15 +638,18 @@ INT_PTR PropertySheetW(const PROPSHEETHEADERW *header)
       t++;
     if (!t->Items)
       continue;
-    width = qMax(width, UnitsX(t->W));
-    height = qMax(height, UnitsY(t->H));
+    width = qMax(width, Qw_UnitsX(t->W));
+    height = qMax(height, Qw_UnitsY(t->H));
     sheet.Tabs->addTab((p.dwFlags & PSP_USETITLE) ? Qw_Str(p.pszTitle) : Qw_Str(t->Caption));
     sheet.Pages.append(NULL);
     sheet.Changed.append(false);
   }
 
   const int m = 7;
-  const int tabHeight = 21;
+  const bool native = g_QwTheme.Native;
+  const int tabHeight = native ? QFontMetrics(Qw_FontDialog()).height() + 16 : 21;
+  const int buttonWidth = native ? Qw_UnitsX(54) : 77;
+  const int buttonHeight = native ? Qw_UnitsY(16) : 25;
   class CPane: public QWidget
   {
   public:
@@ -656,6 +658,11 @@ INT_PTR PropertySheetW(const PROPSHEETHEADERW *header)
     void paintEvent(QPaintEvent *) override
     {
       QPainter p(this);
+      if (g_QwTheme.Native)
+      {
+        p.fillRect(QRect(0, 0, width(), 1), g_QwTheme.Line);
+        return;
+      }
       p.fillRect(rect(), QColor(0xDC, 0xDC, 0xDC));
       p.fillRect(rect().adjusted(1, 1, -1, -1), Qt::white);
     }
@@ -665,8 +672,9 @@ INT_PTR PropertySheetW(const PROPSHEETHEADERW *header)
   frame->lower();
   sheet.Pane = new QWidget(w);
   sheet.Pane->setGeometry(m + 3, m + tabHeight + 2, width, height);
-  sheet.Pane->setAutoFillBackground(true);
+  if (!native)
   {
+    sheet.Pane->setAutoFillBackground(true);
     // pages of property sheet have white background in Windows
     QPalette pal = sheet.Pane->palette();
     pal.setColor(QPalette::Window, Qt::white);
@@ -693,14 +701,14 @@ INT_PTR PropertySheetW(const PROPSHEETHEADERW *header)
       s = buttons[i].Text;
     HWND b = Qw_CreateControl(QStringLiteral("Button"), Qw_Str(s),
         WS_TABSTOP | WS_VISIBLE | (i == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), 0,
-        QRect(totalWidth - m - (n - i) * (77 + 5) + 5, by, 77, 25), h, buttons[i].Id);
+        QRect(totalWidth - m - (n - i) * (buttonWidth + 5) + 5, by, buttonWidth, buttonHeight), h, buttons[i].Id);
     if (buttons[i].Id == k_ApplyButtonId)
     {
       sheet.ApplyButton = b;
       b->W->setEnabled(false);
     }
   }
-  w->resize(totalWidth, by + 25 + m);
+  w->resize(totalWidth, by + buttonHeight + m);
   Qw_PlaceDialog(w, owner);
 
   CDialogState state;
@@ -766,10 +774,11 @@ protected:
   void paintEvent(QPaintEvent *) override
   {
     QPainter p(this);
-    p.fillRect(rect(), Qt::white);
+    if (!g_QwTheme.Native)
+      p.fillRect(rect(), Qt::white);
     if (!Icon.isNull())
       p.drawPixmap(QRect(25, (height() - 32) / 2, 32, 32), Icon);
-    p.setPen(Qt::black);
+    p.setPen(g_QwTheme.Native ? g_QwTheme.Text : QColor(Qt::black));
     p.drawText(TextRect, Flags(), Text);
   }
 };
@@ -837,14 +846,14 @@ int MessageBoxW(HWND parent, LPCWSTR text, LPCWSTR caption, UINT type)
   // long text must not hide the buttons
   const int maxHeight = area.height() - 160;
   const int textHeight = qMin(r.height(), maxHeight);
-  const int bw = 88, bh = 26, gap = 6;
+  const int bw = g_QwTheme.Native ? 110 : 88, bh = g_QwTheme.Native ? fm.height() + 16 : 26, gap = 6;
   const int buttonsWidth = (int)use.size() * (bw + gap) - gap + 22;
   const int width = qMax(qMax(left + r.width() + 4 + 30, buttonsWidth + 20),
       QFontMetrics(QApplication::font("QTipLabel")).horizontalAdvance(title) + 90);
   const int bodyHeight = qMax(textHeight, body->Icon.isNull() ? 0 : 32) + 48;
   body->TextRect = QRect(left, (bodyHeight - textHeight) / 2, r.width() + 4, textHeight);
   body->setGeometry(0, 0, width, bodyHeight);
-  w->resize(width, bodyHeight + 46);
+  w->resize(width, bodyHeight + bh + 20);
 
   HWND first = NULL;
   for (int i = 0; i < use.size(); i++)

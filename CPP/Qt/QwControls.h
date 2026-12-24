@@ -22,6 +22,7 @@ public:
 protected:
   QList<CQwButton *> RadioGroup() const;
   void OnClick();
+  void PaintNative(QPainter &p, bool enabled, bool hot, bool down);
   void nextCheckState() override;
   bool hitButton(const QPoint &pos) const override;
   void keyPressEvent(QKeyEvent *e) override;

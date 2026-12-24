@@ -15,6 +15,7 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 
 static int MnemonicFlag(bool noPrefix)
 {
@@ -135,6 +136,64 @@ void CQwButton::focusOutEvent(QFocusEvent *e)
   Qw_UpdateDefaultButtons(this);
 }
 
+void CQwButton::PaintNative(QPainter &p, bool enabled, bool hot, bool down)
+{
+  const CQwTheme &t = g_QwTheme;
+  const QColor textColor = enabled ? t.Text : t.Gray;
+  const QString s = text();
+
+  if (Type == BS_PUSHBUTTON)
+  {
+    // the default button of the dialog has accent color. IsDefault doesn't depend from the focus
+    const bool suggested = IsDefault && enabled;
+    QColor face = !enabled ? t.Hot : down ? t.ButtonDown : hot ? t.ButtonHot : t.Button;
+    if (suggested)
+      face = down ? Qw_Mix(t.Accent, Qt::black, 0.18) : hot ? Qw_Mix(t.Accent, Qt::white, 0.12) : t.Accent;
+    const QRect r = rect();
+    Qw_NativeBox(&p, r, face, QColor());
+    p.setPen(suggested ? t.AccentText : textColor);
+    p.drawText(r, Qt::AlignCenter | Qt::TextSingleLine | MnemonicFlag(false), s);
+    if (hasFocus() && g_QwShowFocus)
+    {
+      if (suggested)
+        Qw_NativeBox(&p, r.adjusted(2, 2, -2, -2), QColor(), t.AccentText, kQw_Radius - 2, 1);
+      else
+        Qw_NativeFocus(&p, r);
+    }
+    return;
+  }
+
+  if (Type == BS_GROUPBOX)
+  {
+    const QFontMetrics fm = fontMetrics();
+    const int half = fm.height() / 2;
+    const QRect box(0, half, width(), height() - half);
+    const int textWidth = s.isEmpty() ? 0 : fm.size(Qt::TextSingleLine | MnemonicFlag(false), s).width();
+    p.save();
+    if (textWidth != 0)
+      p.setClipRegion(QRegion(rect()) - QRect(9, 0, textWidth + 8, fm.height()));
+    Qw_NativeBox(&p, box, QColor(), t.Line, 8);
+    p.restore();
+    p.setPen(textColor);
+    p.drawText(QRect(13, 0, textWidth + 2, fm.height()), Qt::AlignLeft | Qt::TextSingleLine | MnemonicFlag(false), s);
+    return;
+  }
+
+  const int size = qBound(14, fontMetrics().height() - 1, 20);
+  const QRect textRect(size + 6, 0, width() - size - 6, height());
+  const int flags = (IsMultiLine ? Qt::TextWordWrap : Qt::TextSingleLine) | Qt::AlignLeft | Qt::AlignVCenter | MnemonicFlag(false);
+  const QRect bound = p.boundingRect(textRect, flags, s);
+  int y = (height() - size) / 2;
+  if (IsMultiLine && bound.height() > fontMetrics().lineSpacing() * 3 / 2)
+    y = qMax(bound.top() + (fontMetrics().height() - size) / 2, 0);
+  const QRect b(0, y, size, size);
+  Qw_NativeCheck(&p, b, Type == BS_AUTORADIOBUTTON, isChecked(), enabled, hot, down);
+  p.setPen(textColor);
+  p.drawText(textRect, flags, s);
+  if (hasFocus() && g_QwShowFocus)
+    Qw_NativeFocus(&p, s.isEmpty() ? b : bound.adjusted(-3, 0, 3, 0) & rect(), 4);
+}
+
 void CQwButton::paintEvent(QPaintEvent *)
 {
   QPainter p(this);
@@ -143,6 +202,11 @@ void CQwButton::paintEvent(QPaintEvent *)
   const bool down = isDown();
   const QColor textColor = enabled ? QColor(Qt::black) : k_GrayText;
   p.setPen(textColor);
+  if (g_QwTheme.Native)
+  {
+    PaintNative(p, enabled, hot, down);
+    return;
+  }
 
   if (Type == BS_PUSHBUTTON)
   {
@@ -263,12 +327,20 @@ protected:
         p.drawPixmap(0, 0, Icon);
       return;
     }
+    if (type == SS_ETCHEDHORZ)
+    {
+      p.fillRect(QRect(0, 0, width(), 1), g_QwTheme.Native ? g_QwTheme.Line : QColor(0xA0, 0xA0, 0xA0));
+      return;
+    }
     int flags = MnemonicFlag((Style & SS_NOPREFIX) != 0) | Qt::TextExpandTabs | Qt::AlignTop;
     if (type == SS_LEFTNOWORDWRAP)
       flags |= Qt::AlignLeft;
     else
       flags |= Qt::TextWordWrap | (type == SS_CENTER ? Qt::AlignHCenter : type == SS_RIGHT ? Qt::AlignRight : Qt::AlignLeft);
-    p.setPen(isEnabled() ? QColor(Qt::black) : k_GrayText);
+    if (g_QwTheme.Native)
+      p.setPen(isEnabled() ? g_QwTheme.Text : g_QwTheme.Gray);
+    else
+      p.setPen(isEnabled() ? QColor(Qt::black) : k_GrayText);
     if (DrawLines(p, type))
       return;
     p.drawText(rect(), flags, Text);
@@ -360,6 +432,28 @@ protected:
   void paintEvent(QPaintEvent *) override
   {
     QPainter p(this);
+    if (g_QwTheme.Native)
+    {
+      const CQwTheme &t = g_QwTheme;
+      const double h = qMin(height(), 10);
+      QRectF r(0, (height() - h) / 2, width(), h);
+      Qw_NativeBox(&p, r, t.Button, QColor(), h / 2);
+      if (Max > Min)
+      {
+        const double w = r.width() * (double)(qBound(Min, Pos, Max) - Min) / (double)(Max - Min);
+        if (w >= 1)
+        {
+          // short bar is clipped to keep the shape of the ends
+          QPainterPath path;
+          path.addRoundedRect(r, h / 2, h / 2);
+          p.setRenderHint(QPainter::Antialiasing);
+          p.setClipPath(path);
+          r.setWidth(w);
+          Qw_NativeBox(&p, r, t.Accent, QColor(), qMin(h / 2, w / 2));
+        }
+      }
+      return;
+    }
     p.fillRect(rect(), QColor(0xBC, 0xBC, 0xBC));
     const QRect r = rect().adjusted(1, 1, -1, -1);
     p.fillRect(r, QColor(0xE6, 0xE6, 0xE6));
@@ -393,7 +487,7 @@ public:
     if (!w)
       return;
     // UDS_ALIGNRIGHT
-    const int size = 17;
+    const int size = g_QwTheme.Native ? 25 : 17;
     const QRect g = w->geometry();
     w->resize(g.width() - size + 1, g.height());
     setGeometry(g.right() - size + 1, g.y(), size, g.height());
@@ -473,6 +567,13 @@ protected:
       const QRect r = i == 0 ? QRect(0, 0, width(), half) : QRect(0, half, width(), height() - half);
       const bool hot = isEnabled() && underMouse() && r.contains(pos);
       const bool down = DownPart == (i == 0 ? 1 : -1);
+      if (g_QwTheme.Native)
+      {
+        const CQwTheme &t = g_QwTheme;
+        Qw_NativeBox(&p, r.adjusted(2, i == 0 ? 0 : 1, 0, i == 0 ? -1 : 0), !isEnabled() ? t.Hot : down ? t.ButtonDown : hot ? t.ButtonHot : t.Button, QColor(), 4);
+        Qw_DrawArrow(&p, r.adjusted(2, 0, 0, 0), i != 0, isEnabled() ? t.Text : t.Gray);
+        continue;
+      }
       p.fillRect(r, down ? QColor(0x00, 0x54, 0x99) : hot ? k_Accent : QColor(0xAC, 0xAC, 0xAC));
       p.fillRect(r.adjusted(1, 1, -1, -1), down ? QColor(0xCC, 0xE4, 0xF7) : hot ? QColor(0xE5, 0xF1, 0xFB) : QColor(0xF0, 0xF0, 0xF0));
       Qw_DrawArrow(&p, r, i != 0, isEnabled() ? QColor(0x40, 0x40, 0x40) : QColor(0xBF, 0xBF, 0xBF));
@@ -526,6 +627,8 @@ bool CQwEdit::event(QEvent *e)
 
 void CQwEdit::SetReadOnlyLook()
 {
+  if (g_QwTheme.Native)
+    return; // the style draws it
   QPalette pal = palette();
   pal.setColor(QPalette::Active, QPalette::Base, isReadOnly() ? QColor(0xF0, 0xF0, 0xF0) : QColor(Qt::white));
   pal.setColor(QPalette::Inactive, QPalette::Base, isReadOnly() ? QColor(0xF0, 0xF0, 0xF0) : QColor(Qt::white));
@@ -940,7 +1043,7 @@ HWND Qw_CreateControl(const QString &className, const QString &text, LONG_PTR st
       if (st & ES_READONLY)
       {
         QPalette pal = m->palette();
-        pal.setColor(QPalette::Base, QColor(0xF0, 0xF0, 0xF0));
+        pal.setColor(QPalette::Base, g_QwTheme.Native ? g_QwTheme.Window : QColor(0xF0, 0xF0, 0xF0));
         m->setPalette(pal);
         m->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
       }
@@ -978,7 +1081,7 @@ HWND Qw_CreateControl(const QString &className, const QString &text, LONG_PTR st
     CQwCombo *c = new CQwCombo(parentWidget, st);
     w = c;
     c->setFocusPolicy(tab ? Qt::StrongFocus : Qt::ClickFocus);
-    r.setHeight(c->fontMetrics().height() + 8);
+    r.setHeight(g_QwTheme.Native ? Qw_UnitsY(14) : c->fontMetrics().height() + 8);
   }
   else if (className == QLatin1String("msctls_progress32"))
   {

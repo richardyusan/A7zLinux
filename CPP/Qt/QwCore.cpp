@@ -15,6 +15,7 @@
 #include <deque>
 
 #include "QwImpl.h"
+#include "QwTheme.h"
 
 #include "../Common/StringConvert.h"
 #include "../7zip/UI/FileManager/resource.h"
@@ -529,8 +530,10 @@ int Qw_Main(int argc, char **argv, int (*func)())
   if (const char *d = getenv("DISPLAY"))
     if (*d)
       qputenv("QT_QPA_PLATFORM", platform.isEmpty() ? QByteArray("xcb") : platform);
-  // GTK platform theme changes fonts, colors and dialogs
-  qputenv("QT_QPA_PLATFORMTHEME", "");
+  // GTK platform theme changes fonts, colors and dialogs. So we don't use it for the look of Windows
+  const bool isWindowsLook = Qw_ReadThemeIsWindows();
+  if (isWindowsLook)
+    qputenv("QT_QPA_PLATFORMTHEME", "");
 
   for (int i = 1; i < argc; i++)
     g_Args.Add(fs2us(FString(argv[i])));
@@ -539,7 +542,10 @@ int Qw_Main(int argc, char **argv, int (*func)())
   QApplication app(qtArgc, argv);
   // another programs that we start must see original variables
   if (platform.isEmpty()) qunsetenv("QT_QPA_PLATFORM");
-  if (theme.isEmpty()) qunsetenv("QT_QPA_PLATFORMTHEME"); else qputenv("QT_QPA_PLATFORMTHEME", theme);
+  if (isWindowsLook)
+  {
+    if (theme.isEmpty()) qunsetenv("QT_QPA_PLATFORMTHEME"); else qputenv("QT_QPA_PLATFORMTHEME", theme);
+  }
   CDispatcher dispatcher;
   g_QwDispatcher = &dispatcher;
   setlocale(LC_NUMERIC, "C");

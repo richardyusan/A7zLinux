@@ -5,13 +5,17 @@
 
 static const CQwDlgItem k_Items_2900[] =
 {
-  { L"Button", L"OK", (int)(IDOK), (short)(( ( 144 + 8 + 8 ) - 8 - 64 )), (short)(( ( 144 + 8 + 8 ) - 8 - 16 )), (short)(64), (short)(16), (UINT)(0 | BS_DEFPUSHBUTTON | WS_TABSTOP) },
-  { L"Button", L"www.7-zip.org", (int)(110), (short)(( ( ( 144 + 8 + 8 ) - 8 - 64 ) - 8 - 64 )), (short)(( ( 144 + 8 + 8 ) - 8 - 16 )), (short)(64), (short)(16), (UINT)(0 | BS_PUSHBUTTON | WS_TABSTOP) },
+  { L"Button", L"OK", (int)(IDOK), (short)(( ( 144 + 8 + 8 ) - 8 - 64 )), (short)(( ( 208 + 8 + 8 ) - 8 - 16 )), (short)(64), (short)(16), (UINT)(0 | BS_DEFPUSHBUTTON | WS_TABSTOP) },
+  { L"Button", L"www.7-zip.org", (int)(110), (short)(( ( ( 144 + 8 + 8 ) - 8 - 64 ) - 8 - 64 )), (short)(( ( 208 + 8 + 8 ) - 8 - 16 )), (short)(64), (short)(16), (UINT)(0 | BS_PUSHBUTTON | WS_TABSTOP) },
   { L"Static", L"", (int)(- 1), (short)(8), (short)(8), (short)(32), (short)(32), (UINT)(0x800 | SS_ICON) },
   { L"Static", L"", (int)(101), (short)(8), (short)(54), (short)(144), (short)(8), (UINT)(0 | SS_LEFT) },
   { L"Static", L"", (int)(102), (short)(8), (short)(67), (short)(144), (short)(8), (UINT)(0 | SS_LEFT) },
   { L"Static", L"Copyright (c) 1999-2026 Igor Pavlov", (int)(- 1), (short)(8), (short)(80), (short)(144), (short)(8), (UINT)(0 | SS_LEFT) },
-  { L"Static", L"7-Zip is free software", (int)(2901), (short)(8), (short)(93), (short)(144), (short)(( ( ( 144 + 8 + 8 ) - 8 - 16 ) - 93 - 1 )), (UINT)(0 | SS_LEFT) },
+  { L"Static", L"7-Zip is free software", (int)(2901), (short)(8), (short)(93), (short)(144), (short)(16), (UINT)(0 | SS_LEFT) },
+  { L"Static", L"", (int)(- 1), (short)(8), (short)(115), (short)(144), (short)(1), (UINT)(SS_ETCHEDHORZ | SS_LEFT) },
+  { L"Static", L"A7zLinux: port of 7-Zip for Linux", (int)(- 1), (short)(8), (short)(124), (short)(144), (short)(8), (UINT)(0 | SS_LEFT) },
+  { L"Static", L"Copyright (c) 2026 richardyusan", (int)(- 1), (short)(8), (short)(137), (short)(144), (short)(8), (UINT)(0 | SS_LEFT) },
+  { L"Button", L"github.com/richardyusan/a7zlinux", (int)(111), (short)(8), (short)(154), (short)(144), (short)(16), (UINT)(0 | BS_PUSHBUTTON | WS_TABSTOP) },
   { NULL, NULL, 0, 0, 0, 0, 0, 0 }
 };
 
@@ -243,6 +247,8 @@ static const CQwDlgItem k_Items_2500[] =
   { L"Edit", L"", (int)(101), (short)(8 + 30), (short)(( 144 + 12 )), (short)(50), (short)(12), (UINT)(ES_CENTER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER) },
   { L"msctls_updown32", L"4", (int)(102), (short)(8 + 30 + 50), (short)(( 144 + 12 )), (short)(8), (short)(12), (UINT)(UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | UDS_NOTHOUSANDS) },
   { L"Static", L"GB", (int)(103), (short)(8 + 30 + 50 + 8), (short)(( 144 + 12 ) + 2), (short)(300 - 8 - 30 - 50 - 8), (short)(8), (UINT)(0 | SS_LEFT) },
+  { L"Static", L"&Theme:", (int)(104), (short)(8), (short)(186), (short)(60), (short)(8), (UINT)(0 | SS_LEFT) },
+  { L"ComboBox", L"", (int)(105), (short)(8 + 62), (short)(184), (short)(140), (short)(60), (UINT)(CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP) },
   { NULL, NULL, 0, 0, 0, 0, 0, 0 }
 };
 
@@ -446,7 +452,7 @@ static const CQwDlgItem k_Items_7699[] =
 
 const CQwDlgTemplate g_QwDialogs[] =
 {
-  { 2900, L"About 7-Zip", (short)(( 144 + 8 + 8 )), (short)(( 144 + 8 + 8 )), (UINT)(DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU), k_Items_2900 },
+  { 2900, L"About 7-Zip", (short)(( 144 + 8 + 8 )), (short)(( 208 + 8 + 8 )), (UINT)(DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU), k_Items_2900 },
   { 95, L"7-Zip: Browse", (short)(( 256 + 8 + 8 )), (short)(( 320 + 8 + 8 )), (UINT)(DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SIZEBOX | WS_THICKFRAME), k_Items_95 },
   { 93, L"7-Zip: Browse Temp Files", (short)(( 450 + 8 + 8 )), (short)(( 328 + 8 + 8 )), (UINT)(DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SIZEBOX | WS_THICKFRAME), k_Items_93 },
   { 98, L"Combo", (short)(( 240 + 8 + 8 )), (short)(( 64 + 8 + 8 )), (UINT)(DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SIZEBOX | WS_THICKFRAME), k_Items_98 },

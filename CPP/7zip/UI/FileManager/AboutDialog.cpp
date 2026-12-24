@@ -22,6 +22,7 @@ static const UInt32 kLangIDs[] =
 #endif
 
 #define kHomePageURL TEXT("https://www.7-zip.org/")
+#define kPortPageURL TEXT("https://github.com/richardyusan/a7zlinux")
 #define kHelpTopic "start.htm"
 
 #define LLL_(quote) L##quote
@@ -63,6 +64,7 @@ bool CAboutDialog::OnButtonClicked(unsigned buttonID, HWND buttonHWND)
   switch (buttonID)
   {
     case IDB_ABOUT_HOMEPAGE: url = kHomePageURL; break;
+    case IDB_ABOUT_PORT: url = kPortPageURL; break;
     default:
       return CModalDialog::OnButtonClicked(buttonID, buttonHWND);
   }

@@ -17,17 +17,18 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 
 static const int k_IconSize = 16;
-static const int k_HeaderHeight = 24;
-static const int k_LabelStart = 20; // position of the label's rectangle in first column
+// position of the label's rectangle in first column
+static int GetLabelStart() { return g_QwTheme.Native ? 25 : 20; }
 static const int k_LabelPad = 2;
 static const int k_SubPad = 6;
 static const int k_DividerZone = 5;
 static const int k_MaxText = 1024;
 
-static const QColor k_Highlight(0x00, 0x78, 0xD7);
-static const QColor k_InactiveHighlight(0xD9, 0xD9, 0xD9);
+static const QColor k_WinHighlight(0x00, 0x78, 0xD7);
+static const QColor k_WinInactiveHighlight(0xD9, 0xD9, 0xD9);
 
 namespace {
 
@@ -99,6 +100,7 @@ public:
   bool Redraw = true;
   bool LayoutIsDirty = true;
 
+  double ColumnScale = 1; // it's used for the widths in functions of 7-Zip code
   int MaxLabel = -1; // for small icons and list modes
 
   QLineEdit *Edit = NULL;
@@ -140,12 +142,20 @@ public:
   void Changed() { LayoutIsDirty = true; MaxLabel = -1; if (Redraw) { UpdateLayout(); viewport()->update(); } }
 
   // ----- geometry -----
-  int RowHeight() const { return qMax(fontMetrics().height() + 2, k_IconSize) + 1; }
+  int HeaderHeight() const { return g_QwTheme.Native ? fontMetrics().height() + 12 : 24; }
+  int RowHeight() const { return g_QwTheme.Native ? qMax(fontMetrics().height(), k_IconSize) + 9 : qMax(fontMetrics().height() + 2, k_IconSize) + 1; }
   int LineHeight() const { return fontMetrics().height(); }
+  int ToPixels(int width) const { return qRound(width * ColumnScale); }
+  void SetColumnScale(double v)
+  {
+    for (CColumn &c: Columns)
+      c.Width = qRound(c.Width / ColumnScale * v);
+    ColumnScale = v;
+  }
   int TotalWidth() const { int w = 0; for (const CColumn &c: Columns) w += c.Width; return w; }
   int ColumnLeft(int col) const;
   int StateWidth() const { return (ExStyle & LVS_EX_CHECKBOXES) ? 16 : 0; }
-  int LabelStart() const { return (SmallImages ? k_LabelStart : 2) + StateWidth(); }
+  int LabelStart() const { return (SmallImages ? GetLabelStart() : 2) + StateWidth(); }
   QSize Cell();
   int PerLine();
   QPoint Offset();
@@ -406,7 +416,7 @@ int CListWidget::ColumnLeft(int col) const
 QSize CListWidget::Cell()
 {
   if (Mode() == LVS_ICON)
-    return QSize(75, 32 + 4 + LineHeight() * 2 + 11);
+    return QSize(g_QwTheme.Native ? qMax(100, fontMetrics().averageCharWidth() * 13) : 75, 32 + 4 + LineHeight() * 2 + 11);
   if (MaxLabel < 0)
   {
     MaxLabel = 0;
@@ -469,7 +479,7 @@ QRect CListWidget::IconRect(int i)
   if (!SmallImages)
     return QRect();
   const int x = r.x() + (IsReport() && !Columns.empty() ? ColumnLeft(0) : 0);
-  return QRect(x + 3 + StateWidth(), r.y() + (r.height() - k_IconSize) / 2, k_IconSize, k_IconSize);
+  return QRect(x + (g_QwTheme.Native ? 5 : 3) + StateWidth(), r.y() + (r.height() - k_IconSize) / 2, k_IconSize, k_IconSize);
 }
 
 QRect CListWidget::LabelRect(int i)
@@ -564,7 +574,7 @@ void CListWidget::UpdateLayout()
     return;
   LayoutIsDirty = false;
   const bool showHeader = IsReport() && !(Style & LVS_NOCOLUMNHEADER);
-  setViewportMargins(0, showHeader ? k_HeaderHeight : 0, 0, 0);
+  setViewportMargins(0, showHeader ? HeaderHeight() : 0, 0, 0);
   Header->setVisible(showHeader);
   QScrollBar *h = horizontalScrollBar();
   QScrollBar *v = verticalScrollBar();
@@ -624,7 +634,7 @@ void CListWidget::UpdateLayout()
   if (showHeader)
   {
     const QRect g = viewport()->geometry();
-    Header->setGeometry(g.x(), g.y() - k_HeaderHeight, g.width(), k_HeaderHeight);
+    Header->setGeometry(g.x(), g.y() - HeaderHeight(), g.width(), HeaderHeight());
     Header->update();
   }
 }
@@ -694,7 +704,10 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
   const bool selected = ((state & LVIS_SELECTED) && (active || (Style & LVS_SHOWSELALWAYS))) || dropHilited;
   const bool strong = active || dropHilited;
   const bool editing = (Edit && EditIndex == i);
+  const bool native = g_QwTheme.Native;
   QColor textColor(isEnabled() ? Qt::black : QColor(0x6D, 0x6D, 0x6D));
+  if (native)
+    textColor = isEnabled() ? g_QwTheme.Text : g_QwTheme.Gray;
   QColor bk(Qt::white);
 
   if (custom)
@@ -719,25 +732,31 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
   {
     labelFont.setUnderline(true);
     if (!selected)
-      textColor = QColor(0x00, 0x66, 0xCC);
+      textColor = native ? g_QwTheme.Link : QColor(0x00, 0x66, 0xCC);
   }
 
+  // white is default color
   if (bk != QColor(Qt::white))
-    p->fillRect(cell, bk);
+    p->fillRect(cell, native && g_QwTheme.Dark ? Qw_Mix(g_QwTheme.Base, bk, 0.3) : bk);
 
   if (ExStyle & LVS_EX_CHECKBOXES)
   {
     const QRect c = CheckRect(i);
-    p->fillRect(c, QColor(0x33, 0x33, 0x33));
-    p->fillRect(c.adjusted(1, 1, -1, -1), Qt::white);
-    if ((state >> 12) == 2)
+    if (native)
+      Qw_NativeCheck(p, c, false, (state >> 12) == 2, isEnabled(), false, false);
+    else
     {
-      p->save();
-      p->setRenderHint(QPainter::Antialiasing);
-      p->setPen(QPen(QColor(0x21, 0x21, 0x21), 1.4));
-      const QPointF pts[3] = { QPointF(c.x() + 2.8, c.y() + 6.5), QPointF(c.x() + 5.3, c.y() + 9.2), QPointF(c.x() + 10.4, c.y() + 3.8) };
-      p->drawPolyline(pts, 3);
-      p->restore();
+      p->fillRect(c, QColor(0x33, 0x33, 0x33));
+      p->fillRect(c.adjusted(1, 1, -1, -1), Qt::white);
+      if ((state >> 12) == 2)
+      {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(QColor(0x21, 0x21, 0x21), 1.4));
+        const QPointF pts[3] = { QPointF(c.x() + 2.8, c.y() + 6.5), QPointF(c.x() + 5.3, c.y() + 9.2), QPointF(c.x() + 10.4, c.y() + 3.8) };
+        p->drawPolyline(pts, 3);
+        p->restore();
+      }
     }
   }
 
@@ -755,8 +774,12 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
     }
   }
 
-  const QColor selBk = strong ? k_Highlight : k_InactiveHighlight;
-  const QColor selText = strong ? QColor(Qt::white) : QColor(Qt::black);
+  const QColor selBk = native ?
+      (strong ? g_QwTheme.Accent : Qw_Mix(g_QwTheme.Base, g_QwTheme.Text, 0.14)) :
+      (strong ? k_WinHighlight : k_WinInactiveHighlight);
+  const QColor selText = native ?
+      (strong ? g_QwTheme.AccentText : g_QwTheme.Text) :
+      (strong ? QColor(Qt::white) : QColor(Qt::black));
   const QRect label = LabelRect(i);
   const bool full = IsReport() && (ExStyle & LVS_EX_FULLROWSELECT);
   QRect selRect = label;
@@ -768,8 +791,14 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
     if (ColumnLeft(0) == 0)
       selRect.setLeft(x);
   }
+  const QRect selBox = selRect.adjusted(0, 0, 0, !full && Mode() == LVS_ICON ? 0 : -1);
   if (selected && !editing)
-    p->fillRect(full ? selRect.adjusted(0, 0, 0, -1) : selRect.adjusted(0, 0, 0, Mode() == LVS_ICON ? 0 : -1), selBk);
+  {
+    if (native)
+      Qw_NativeBox(p, selBox, selBk, QColor(), 4);
+    else
+      p->fillRect(selBox, selBk);
+  }
 
   p->setPen(selected ? selText : textColor);
   if (!editing)
@@ -795,7 +824,7 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
 
   if (IsReport())
   {
-    p->setPen(selected && full ? selText : isHot ? QColor(Qt::black) : textColor);
+    p->setPen(selected && full ? selText : isHot ? (native ? g_QwTheme.Text : QColor(Qt::black)) : textColor);
     const int right = viewport()->width();
     int x = cell.x();
     for (int c: Order)
@@ -821,14 +850,18 @@ void CListWidget::DrawItem(QPainter *p, int i, bool custom, bool active)
     }
   }
 
-  if (i == Focused && active && !editing)
-    Qw_DrawFocusRect(p, full ? selRect.adjusted(0, 0, 0, -1) : selRect.adjusted(0, 0, 0, Mode() == LVS_ICON ? 0 : -1));
+  if (i == Focused && active && !editing && !(native && selected))
+    Qw_DrawFocusRect(p, selBox);
 }
 
 void CListWidget::paintEvent(QPaintEvent *)
 {
   QPainter p(viewport());
-  p.fillRect(viewport()->rect(), isEnabled() ? QColor(Qt::white) : QColor(0xF0, 0xF0, 0xF0));
+  if (g_QwTheme.Native)
+    p.fillRect(viewport()->rect(), isEnabled() ? g_QwTheme.Base : g_QwTheme.Window);
+  else
+    p.fillRect(viewport()->rect(), isEnabled() ? QColor(Qt::white) : QColor(0xF0, 0xF0, 0xF0));
+  const QColor grid = g_QwTheme.Native ? Qw_Mix(g_QwTheme.Base, g_QwTheme.Text, 0.08) : QColor(0xF0, 0xF0, 0xF0);
   if (!Redraw)
     return;
   p.setFont(font());
@@ -844,7 +877,7 @@ void CListWidget::paintEvent(QPaintEvent *)
   VisibleRange(first, last);
   if (IsReport() && (ExStyle & LVS_EX_GRIDLINES))
   {
-    p.setPen(QColor(0xF0, 0xF0, 0xF0));
+    p.setPen(grid);
     const int row = RowHeight();
     for (int y = row - 1; y < viewport()->height(); y += row)
       p.drawLine(0, y, viewport()->width(), y);
@@ -860,7 +893,7 @@ void CListWidget::paintEvent(QPaintEvent *)
     DrawItem(&p, focused, custom, active);
   if (IsReport() && (ExStyle & LVS_EX_GRIDLINES))
   {
-    p.setPen(QColor(0xF0, 0xF0, 0xF0));
+    p.setPen(grid);
     int x = -Offset().x();
     for (int c: Order)
     {
@@ -872,8 +905,9 @@ void CListWidget::paintEvent(QPaintEvent *)
   {
     const QPoint o = Offset();
     const QRect r = QRect(MarqueeStart - o, MarqueeEnd - o).normalized();
-    p.fillRect(r, QColor(0x00, 0x78, 0xD7, 80));
-    p.setPen(k_Highlight);
+    const QColor accent = g_QwTheme.Native ? g_QwTheme.Accent : k_WinHighlight;
+    p.fillRect(r, QColor(accent.red(), accent.green(), accent.blue(), 80));
+    p.setPen(accent);
     p.drawRect(r.adjusted(0, 0, -1, -1));
   }
 }
@@ -895,7 +929,11 @@ bool CListWidget::event(QEvent *e)
   else if (e->type() == QEvent::FontChange || e->type() == QEvent::EnabledChange)
   {
     if (H)
+    {
+      if (e->type() == QEvent::FontChange && Qw_MainOf(this))
+        SetColumnScale(Qw_ColumnScale());
       Changed();
+    }
   }
   return QAbstractScrollArea::event(e);
 }
@@ -1706,7 +1744,11 @@ void CHeader::mouseDoubleClickEvent(QMouseEvent *e)
 void CHeader::paintEvent(QPaintEvent *)
 {
   QPainter p(this);
-  p.fillRect(rect(), Qt::white);
+  const bool native = g_QwTheme.Native;
+  const CQwTheme &theme = g_QwTheme;
+  p.fillRect(rect(), native ? theme.Base : QColor(Qt::white));
+  if (native)
+    p.fillRect(QRect(0, height() - 1, width(), 1), theme.Line);
   p.setFont(List->font());
   int left = -List->horizontalScrollBar()->value();
   for (int c: List->Order)
@@ -1717,17 +1759,20 @@ void CHeader::paintEvent(QPaintEvent *)
     if (r.right() < 0 || r.left() > width())
       continue;
     if (c == Pressed && Moving < 0)
-      p.fillRect(r.adjusted(0, 0, -1, 0), QColor(0xBC, 0xDC, 0xF4));
+      p.fillRect(r.adjusted(0, 0, -1, native ? -1 : 0), native ? theme.Down : QColor(0xBC, 0xDC, 0xF4));
     else if (c == Hot && Resizing < 0 && !(List->Style & LVS_NOSORTHEADER))
-      p.fillRect(r.adjusted(0, 0, -1, 0), QColor(0xD9, 0xEB, 0xF9));
-    p.fillRect(QRect(r.right(), 0, 1, height()), QColor(0xE5, 0xE5, 0xE5));
+      p.fillRect(r.adjusted(0, 0, -1, native ? -1 : 0), native ? theme.Hot : QColor(0xD9, 0xEB, 0xF9));
+    if (native)
+      p.fillRect(QRect(r.right(), 7, 1, height() - 14), theme.Line);
+    else
+      p.fillRect(QRect(r.right(), 0, 1, height()), QColor(0xE5, 0xE5, 0xE5));
     if (Moving >= 0 && c == MoveTarget && c != Moving)
-      p.fillRect(QRect(r.left(), 0, r.width(), 2), k_Highlight);
+      p.fillRect(QRect(r.left(), 0, r.width(), 2), native ? theme.Accent : k_WinHighlight);
     const QRect t = r.adjusted(k_SubPad, 0, -k_SubPad, 0);
     if (t.width() <= 0)
       continue;
     const int fmt = col.Fmt & 3;
-    p.setPen(Qt::black);
+    p.setPen(native ? Qw_Mix(theme.Text, theme.Base, 0.3) : QColor(Qt::black));
     p.drawText(t, (fmt == LVCFMT_RIGHT ? Qt::AlignRight : fmt == LVCFMT_CENTER ? Qt::AlignHCenter : Qt::AlignLeft)
         | Qt::AlignVCenter | Qt::TextSingleLine, p.fontMetrics().elidedText(col.Text, Qt::ElideRight, t.width()));
   }
@@ -1749,7 +1794,10 @@ HWND Qw_CreateList(QWidget *parentWidget, HWND parent, int id, LONG_PTR style)
   w->H = h;
   w->HeaderHandle = Qw_NewHandle(kQw_Header, w->Header, h, 0, 0);
   if (Qw_MainOf(parentWidget))
+  {
     w->setFont(Qw_FontUi());
+    w->SetColumnScale(Qw_ColumnScale());
+  }
   w->resize(100, 100);
   w->UpdateLayout();
   return h;
@@ -1848,7 +1896,7 @@ int ListView_InsertColumn(HWND h, int i, const LVCOLUMN *c)
   if (i == 0)
     col.Fmt = LVCFMT_LEFT; // Windows doesn't support another alignment for first column
   if (c->mask & LVCF_WIDTH)
-    col.Width = qMax(c->cx, 0);
+    col.Width = w->ToPixels(qMax(c->cx, 0));
   if (c->mask & LVCF_TEXT)
     col.Text = Qw_Str(c->pszText);
   col.SubItem = (c->mask & LVCF_SUBITEM) ? c->iSubItem : i;
@@ -1872,7 +1920,7 @@ BOOL ListView_GetColumn(HWND h, int i, LVCOLUMN *c)
   if (c->mask & LVCF_FMT)
     c->fmt = col.Fmt;
   if (c->mask & LVCF_WIDTH)
-    c->cx = col.Width;
+    c->cx = qRound(col.Width / w->ColumnScale);
   if (c->mask & LVCF_SUBITEM)
     c->iSubItem = col.SubItem;
   if (c->mask & LVCF_ORDER)
@@ -1913,6 +1961,8 @@ BOOL ListView_SetColumnWidth(HWND h, int i, int width)
     return FALSE;
   if (width == LVSCW_AUTOSIZE || width == LVSCW_AUTOSIZE_USEHEADER)
     width = w->AutoWidth(i, width == LVSCW_AUTOSIZE_USEHEADER);
+  else
+    width = w->ToPixels(width);
   w->Columns[(size_t)i].Width = qMax(width, 0);
   w->Changed();
   return TRUE;

@@ -24,6 +24,8 @@
 #include "SettingsPage.h"
 #include "SettingsPageRes.h"
 
+#include "../../../Qt/QwTheme.h"
+
 using namespace NWindows;
 
 #ifdef Z7_LANG
@@ -117,6 +119,11 @@ bool CSettingsPage::OnInit()
   _wasChanged = false;
   _largePages_wasChanged = false;
   _memx_wasChanged = false;
+  _theme_wasChanged = false;
+  _themeCombo.Attach(GetItem(IDC_SETTINGS_THEME));
+  _themeCombo.AddString(L"Linux desktop (native)");
+  _themeCombo.AddString(L"Windows (original 7-Zip look)");
+  _themeCombo.SetCurSel(Qw_ReadThemeIsWindows() ? 1 : 0);
   /*
   _wasChanged_MemLimit = false;
   _memLimitStrings.Clear();
@@ -301,6 +308,13 @@ LONG CSettingsPage::OnApply()
   }
   #endif
 
+  if (_theme_wasChanged)
+  {
+    // OptionsDialog() applies it, when the dialog was closed
+    Qw_SaveThemeIsWindows(_themeCombo.GetCurSel() == 1);
+    _theme_wasChanged = false;
+  }
+
   if (_memx_wasChanged)
   {
     UInt32 val = (UInt32)(Int32)-1;
@@ -395,6 +409,11 @@ bool CSettingsPage::OnCommand(unsigned code, unsigned itemID, LPARAM param)
     if (code == EN_CHANGE && itemID == IDE_SETTINGS_MEM_SPIN_EDIT)
     {
       _memx_wasChanged = true;
+      Changed();
+    }
+    if (code == CBN_SELCHANGE && itemID == IDC_SETTINGS_THEME)
+    {
+      _theme_wasChanged = true;
       Changed();
     }
     /*

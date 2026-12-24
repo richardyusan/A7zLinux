@@ -21,6 +21,7 @@
 #include "SystemPageRes.h"
 
 #include "App.h"
+#include "../../../Qt/QwTheme.h"
 #include "LangUtils.h"
 #include "MyLoadMenu.h"
 
@@ -63,6 +64,14 @@ void OptionsDialog(HWND hwndOwner, HINSTANCE /* hInstance */)
 
   const INT_PTR res = NControl::MyPropertySheet(pages, hwndOwner, LangString(IDS_OPTIONS));
   
+  // the theme could be changed by "Apply" button also
+  if (Qw_ReloadTheme())
+  {
+    MyLoadMenu(true); // needResetMenu
+    g_App.ReloadToolbars();
+    g_App.MoveSubWindows();
+  }
+
   if (res != -1 && res != 0)
   {
     if (langPage.LangWasChanged)

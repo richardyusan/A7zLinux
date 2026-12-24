@@ -3,7 +3,7 @@
 #include "../../MyVersion.h"
 
 #define xc 144
-#define yc 144
+#define yc 208
 
 #define y 93
 
@@ -22,5 +22,9 @@ CAPTION "About 7-Zip"
   LTEXT  "", IDT_ABOUT_VERSION, m, 54, xc, 8
   LTEXT  "", IDT_ABOUT_DATE, m, 67, xc, 8
   LTEXT  MY_COPYRIGHT, -1, m, 80, xc, 8
-  LTEXT  "7-Zip is free software", IDT_ABOUT_INFO, m, y, xc, (by - y - 1)
+  LTEXT  "7-Zip is free software", IDT_ABOUT_INFO, m, y, xc, 16
+  LTEXT  "", -1, m, 115, xc, 1, SS_ETCHEDHORZ
+  LTEXT  "A7zLinux: port of 7-Zip for Linux", -1, m, 124, xc, 8
+  LTEXT  "Copyright (c) 2026 richardyusan", -1, m, 137, xc, 8
+  PUSHBUTTON  "github.com/richardyusan/a7zlinux", IDB_ABOUT_PORT, m, 154, xc, bys
 }

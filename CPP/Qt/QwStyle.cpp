@@ -15,6 +15,7 @@
 
 #include "QwImpl.h"
 #include "QwControls.h"
+#include "QwTheme.h"
 
 bool g_QwShowMnemonics = false;
 bool g_QwShowFocus = false;
@@ -46,11 +47,20 @@ static QFont MakeFont(const QString &family)
   return f;
 }
 
-QFont Qw_FontUi() { return MakeFont(g_UiFamily); }
-QFont Qw_FontDialog() { return MakeFont(g_DialogFamily); }
+static QFont MakeNativeFont(const QString &family, double size)
+{
+  QFont f(family);
+  f.setPointSizeF(size);
+  return f;
+}
+
+QFont Qw_FontUi() { return g_QwTheme.Native ? MakeNativeFont(g_QwTheme.UiFamily, g_QwTheme.UiSize) : MakeFont(g_UiFamily); }
+QFont Qw_FontDialog() { return g_QwTheme.Native ? MakeNativeFont(g_QwTheme.UiFamily, Qw_DialogFontSize()) : MakeFont(g_DialogFamily); }
 
 QFont Qw_FontFixed()
 {
+  if (g_QwTheme.Native)
+    return MakeNativeFont(g_QwTheme.FixedFamily, g_QwTheme.FixedSize);
   QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
   f.setPixelSize(12);
   return f;
@@ -63,7 +73,7 @@ HFONT CreateFontIndirect(const LOGFONT *lf)
   if (!name.isEmpty() && QFontDatabase::families().contains(name))
     f->setFamily(name);
   const int size = qAbs((int)lf->lfHeight);
-  if (size > 0)
+  if (size > 0 && !g_QwTheme.Native)
     f->setPixelSize(size);
   return (HFONT)f;
 }
@@ -72,6 +82,11 @@ void Qw_DrawFocusRect(QPainter *p, const QRect &r)
 {
   if (r.width() < 2 || r.height() < 2)
     return;
+  if (g_QwTheme.Native)
+  {
+    Qw_NativeFocus(p, r, 4);
+    return;
+  }
   const QColor color(0x60, 0x60, 0x60);
   for (int x = r.left(); x <= r.right(); x += 2)
     p->fillRect(x, r.top(), 1, 1, color);
@@ -95,7 +110,7 @@ void Qw_DrawArrow(QPainter *p, const QRect &r, bool down, const QColor &color)
   path.lineTo(c.x() + h, c.y() - d);
   p->save();
   p->setRenderHint(QPainter::Antialiasing);
-  p->setPen(QPen(color, 1.1));
+  p->setPen(g_QwTheme.Native ? QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin) : QPen(color, 1.1));
   p->setBrush(Qt::NoBrush);
   p->drawPath(path);
   p->restore();
@@ -477,15 +492,28 @@ private:
 
 }
 
-void Qw_InitStyle()
-{
-  static const char * const k_Ui[] = { "Segoe UI", NULL };
-  static const char * const k_Dialog[] = { "Tahoma", "Microsoft Sans Serif", NULL };
-  g_UiFamily = LoadFamily(k_Ui, QStringLiteral(":/fonts/selawk.ttf"));
-  g_DialogFamily = LoadFamily(k_Dialog, QStringLiteral(":/fonts/tahoma.ttf"));
+QStyle *Qw_CreateWindowsStyle() { return new CStyle; }
 
-  QApplication::setStyle(new CStyle);
+static QPalette GetPalette()
+{
+  const CQwTheme &t = g_QwTheme;
   QPalette pal;
+  if (t.Native)
+  {
+    pal = QPalette(t.Text, t.Button, Qw_Mix(t.Window, Qt::white, 0.2), Qw_Mix(t.Window, Qt::black, 0.3), t.Line,
+        t.Text, Qt::white, t.Base, t.Window);
+    pal.setColor(QPalette::AlternateBase, Qw_Mix(t.Base, t.Text, 0.03));
+    pal.setColor(QPalette::Highlight, t.Accent);
+    pal.setColor(QPalette::HighlightedText, t.AccentText);
+    pal.setColor(QPalette::ToolTipBase, QColor(0x30, 0x30, 0x30));
+    pal.setColor(QPalette::ToolTipText, Qt::white);
+    pal.setColor(QPalette::Link, t.Link);
+    pal.setColor(QPalette::PlaceholderText, t.Gray);
+    for (const QPalette::ColorRole r: { QPalette::Text, QPalette::WindowText, QPalette::ButtonText })
+      pal.setColor(QPalette::Disabled, r, t.Gray);
+    pal.setColor(QPalette::Disabled, QPalette::Base, t.Window);
+    return pal;
+  }
   pal.setColor(QPalette::Window, k_Face);
   pal.setColor(QPalette::WindowText, Qt::black);
   pal.setColor(QPalette::Base, Qt::white);
@@ -509,10 +537,33 @@ void Qw_InitStyle()
   for (const QPalette::ColorRole r: roles)
     pal.setColor(QPalette::Disabled, r, k_GrayText);
   pal.setColor(QPalette::Disabled, QPalette::Base, k_Face);
+  return pal;
+}
+
+void Qw_ApplyStyle()
+{
+  const QPalette pal = GetPalette();
+  static int s_StyleIsNative = -1;
+  if (s_StyleIsNative != (int)g_QwTheme.Native)
+  {
+    s_StyleIsNative = (int)g_QwTheme.Native;
+    QApplication::setStyle(g_QwTheme.Native ? Qw_CreateNativeStyle() : Qw_CreateWindowsStyle());
+  }
   QApplication::setPalette(pal);
   QToolTip::setPalette(pal);
   QToolTip::setFont(Qw_FontUi());
   QApplication::setFont(Qw_FontUi());
   QApplication::setFont(Qw_FontUi(), "QMenu");
   QApplication::setFont(Qw_FontUi(), "QMenuBar");
+}
+
+void Qw_InitStyle()
+{
+  static const char * const k_Ui[] = { "Segoe UI", NULL };
+  static const char * const k_Dialog[] = { "Tahoma", "Microsoft Sans Serif", NULL };
+  g_UiFamily = LoadFamily(k_Ui, QStringLiteral(":/fonts/selawk.ttf"));
+  g_DialogFamily = LoadFamily(k_Dialog, QStringLiteral(":/fonts/tahoma.ttf"));
+  Qw_LoadTheme();
+  Qw_ApplyStyle();
+  Qw_WatchDesktop();
 }

@@ -138,6 +138,7 @@ set(QT_SRC
   ${Q}/QwMenu.cpp
   ${Q}/QwRegistry.cpp
   ${Q}/QwStyle.cpp
+  ${Q}/QwTheme.cpp ${Q}/QwNative.cpp
   ${Q}/QwSystem.cpp
   ${Q}/Resources_gen.cpp
   ${Q}/a7zlinux.qrc
@@ -145,7 +146,7 @@ set(QT_SRC
 set_source_files_properties(
   ${Q}/HelpWindow.cpp ${Q}/PanelDragQt.cpp ${Q}/FileAssocLinux.cpp
   ${Q}/QwBars.cpp ${Q}/QwControls.cpp ${Q}/QwCore.cpp ${Q}/QwDesktop.cpp ${Q}/QwDialog.cpp
-  ${Q}/QwIcons.cpp ${Q}/QwListView.cpp ${Q}/QwMenu.cpp ${Q}/QwRegistry.cpp ${Q}/QwStyle.cpp
+  ${Q}/QwIcons.cpp ${Q}/QwListView.cpp ${Q}/QwMenu.cpp ${Q}/QwRegistry.cpp ${Q}/QwStyle.cpp ${Q}/QwTheme.cpp ${Q}/QwNative.cpp
   ${Q}/QwSystem.cpp
   PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS)
 

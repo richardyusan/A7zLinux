@@ -3,14 +3,19 @@
 #include <QtCore/QEventLoop>
 #include <QtGui/QAction>
 #include <QtGui/QActionGroup>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QScreen>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMenuBar>
+#include <QtWidgets/QStyleOption>
 
 #include <vector>
 
 #include "QwImpl.h"
+#include "QwTheme.h"
 #include "Resources.h"
 
 #define MFS_DEFAULT_ 0x1000
@@ -290,11 +295,222 @@ BOOL SetMenuDefaultItem(HMENU m, UINT item, UINT byPos)
 
 // ---------- Qt ----------
 
+namespace {
+
+/* The menu can contain the items with MFT_MENUBARBREAK type ("Edit" menu).
+   Such item starts new column in Windows. QMenu doesn't support it.
+   So QMenu works with one column, and we use own code for drawing and for mouse events */
+class CMenu: public QMenu
+{
+  QList<QAction *> Breaks; // first items of the columns, except of first column
+
+  struct CColumn { int Start, Height; }; // the coordinates in QMenu layout
+
+  QList<CColumn> Columns() const
+  {
+    QList<CColumn> res;
+    const int margin = Margin();
+    int end = margin;
+    int start = margin;
+    for (QAction *a: actions())
+    {
+      const QRect r = actionGeometry(a);
+      if (r.isEmpty())
+        continue;
+      if (Breaks.contains(a))
+      {
+        res.append({ start, end - start });
+        start = r.y();
+      }
+      end = r.bottom() + 1;
+    }
+    res.append({ start, end - start });
+    return res;
+  }
+  int Margin() const
+  {
+    return style()->pixelMetric(QStyle::PM_MenuVMargin, NULL, this) + style()->pixelMetric(QStyle::PM_MenuPanelWidth, NULL, this);
+  }
+  int ColumnWidth() const { return QMenu::sizeHint().width(); }
+
+public:
+  CMenu(QWidget *parent): QMenu(parent) {}
+  void ClearBreaks() { Breaks.clear(); }
+  void AddBreak(QAction *a) { Breaks.append(a); }
+
+  QSize sizeHint() const override
+  {
+    const QSize s = QMenu::sizeHint();
+    if (Breaks.isEmpty())
+      return s;
+    const QList<CColumn> cols = Columns();
+    int height = 0;
+    for (const CColumn &c: cols)
+      height = qMax(height, c.Height);
+    return QSize(s.width() * (int)cols.size(), height + Margin() * 2);
+  }
+
+protected:
+  QAction *ItemAt(const QPoint &p) const
+  {
+    const QList<CColumn> cols = Columns();
+    const int w = ColumnWidth();
+    const int i = p.x() / w;
+    if (i >= cols.size())
+      return NULL;
+    const int y = p.y() - Margin();
+    if (y < 0 || y >= cols[i].Height)
+      return NULL;
+    for (QAction *a: actions())
+    {
+      const QRect r = actionGeometry(a);
+      if (!a->isSeparator() && !r.isEmpty() && cols[i].Start + y >= r.top() && cols[i].Start + y <= r.bottom())
+        return a;
+    }
+    return NULL;
+  }
+  /* QMenu ignores the positions that are out of the window, and the height of its layout
+     is larger than the height of the window. So the items are selected here.
+     It returns false, if the event must be processed by QMenu */
+  bool ProcessMouse(QMouseEvent *e, QAction *&item)
+  {
+    const QPoint p = e->position().toPoint();
+    if (Breaks.isEmpty() || !rect().contains(p))
+      return false;
+    item = ItemAt(p);
+    if (item != activeAction())
+    {
+      setActiveAction(item);
+      update();
+    }
+    e->accept();
+    return true;
+  }
+  void mouseMoveEvent(QMouseEvent *e) override
+  {
+    QAction *item;
+    if (!ProcessMouse(e, item))
+      QMenu::mouseMoveEvent(e);
+  }
+  void mousePressEvent(QMouseEvent *e) override
+  {
+    QAction *item;
+    if (!ProcessMouse(e, item))
+      QMenu::mousePressEvent(e);
+  }
+  void mouseReleaseEvent(QMouseEvent *e) override
+  {
+    QAction *item;
+    if (!ProcessMouse(e, item))
+    {
+      QMenu::mouseReleaseEvent(e);
+      return;
+    }
+    if (item && item->isEnabled())
+    {
+      // QMenu closes the menus and sends the signals for that key
+      QKeyEvent key(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QMenu::keyPressEvent(&key);
+    }
+  }
+  void leaveEvent(QEvent *e) override
+  {
+    QMenu::leaveEvent(e);
+    if (!Breaks.isEmpty())
+      update();
+  }
+  void keyPressEvent(QKeyEvent *e) override
+  {
+    if (Breaks.isEmpty())
+    {
+      QMenu::keyPressEvent(e);
+      return;
+    }
+    QAction *cur = activeAction();
+    if (cur && (e->key() == Qt::Key_Left || e->key() == Qt::Key_Right))
+    {
+      // the item in another column near the current item
+      const QList<CColumn> cols = Columns();
+      const QRect r = actionGeometry(cur);
+      int i = (int)cols.size() - 1;
+      while (i > 0 && r.y() < cols[i].Start)
+        i--;
+      const int y = r.center().y() - cols[i].Start;
+      i += (e->key() == Qt::Key_Right) ? 1 : -1;
+      if (i >= 0 && i < cols.size())
+      {
+        QAction *best = NULL;
+        int bestDist = 0;
+        for (QAction *a: actions())
+        {
+          const int top = actionGeometry(a).center().y() - cols[i].Start;
+          if (a->isSeparator() || !a->isEnabled() || top < 0 || top >= cols[i].Height)
+            continue;
+          if (!best || qAbs(top - y) < bestDist)
+          {
+            best = a;
+            bestDist = qAbs(top - y);
+          }
+        }
+        if (best)
+        {
+          setActiveAction(best);
+          update();
+          return;
+        }
+      }
+    }
+    QMenu::keyPressEvent(e);
+    update();
+  }
+  void paintEvent(QPaintEvent *e) override
+  {
+    if (Breaks.isEmpty())
+    {
+      QMenu::paintEvent(e);
+      return;
+    }
+    QPainter p(this);
+    QStyleOptionMenuItem panel;
+    panel.initFrom(this);
+    panel.menuItemType = QStyleOptionMenuItem::EmptyArea;
+    style()->drawPrimitive(QStyle::PE_PanelMenu, &panel, &p, this);
+    const int w = ColumnWidth();
+    int col = 0, shift = 0;
+    const QList<CColumn> cols = Columns();
+    for (QAction *a: actions())
+    {
+      const bool isBreak = Breaks.contains(a);
+      if (isBreak)
+      {
+        col++;
+        shift = Margin() - cols[col].Start;
+        const int x = col * w;
+        p.fillRect(QRect(x, Margin(), 1, height() - Margin() * 2), g_QwTheme.Native ? g_QwTheme.Line : QColor(0x91, 0x91, 0x91));
+      }
+      if (isBreak && a->isSeparator())
+        continue;
+      QStyleOptionMenuItem o;
+      initStyleOption(&o, a);
+      o.rect = actionGeometry(a).translated(col * w, shift);
+      style()->drawControl(QStyle::CE_MenuItem, &o, &p, this);
+    }
+  }
+};
+
+}
+
 static void Fill(QMenu *q, HMENU m, HWND owner);
 
-static QMenu *CreateSub(QWidget *parent, HMENU m, HWND owner, int pos)
+static CMenu *CreateSub(QWidget *parent, HMENU m, HWND owner, int pos)
 {
-  QMenu *q = new QMenu(parent);
+  CMenu *q = new CMenu(parent);
+  if (g_QwTheme.Native && qgetenv("XDG_CURRENT_DESKTOP").contains("GNOME"))
+  {
+    // there is always compositor in GNOME. So we can use rounded corners
+    q->setAttribute(Qt::WA_TranslucentBackground);
+    q->setWindowFlag(Qt::NoDropShadowWindowHint);
+  }
   q->setFont(Qw_FontUi());
   Fill(q, m, owner);
   QObject::connect(q, &QMenu::aboutToShow, q, [=]()
@@ -314,14 +530,19 @@ static void Fill(QMenu *q, HMENU m, HWND owner)
   q->clear();
   for (QMenu *old: oldMenus)
     old->deleteLater();
+  CMenu *menu = static_cast<CMenu *>(q);
+  menu->ClearBreaks();
   int pos = 0;
   QActionGroup *group = NULL;
   for (const CMenuEntry &e: m->Items)
   {
     const int index = pos++;
-    if (e.Type & MFT_SEPARATOR)
+    // the item with empty text and without id is separator in Windows
+    if ((e.Type & MFT_SEPARATOR) || (!e.Sub && e.Id == 0 && e.Text.isEmpty()))
     {
-      q->addSeparator();
+      QAction *a = q->addSeparator();
+      if (e.Type & (MFT_MENUBARBREAK | MFT_MENUBREAK))
+        menu->AddBreak(a);
       continue;
     }
     QAction *a;
@@ -336,6 +557,8 @@ static void Fill(QMenu *q, HMENU m, HWND owner)
       a = q->addAction(e.Text);
       a->setData((uint)e.Id);
     }
+    if (e.Type & (MFT_MENUBARBREAK | MFT_MENUBREAK))
+      menu->AddBreak(a);
     a->setMenuRole(QAction::NoRole);
     a->setEnabled(!(e.State & MFS_DISABLED));
     if (e.State & MFS_CHECKED)
