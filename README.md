@@ -11,7 +11,7 @@
 ![Ubuntu 22.04+](https://img.shields.io/badge/Ubuntu-22.04%2B-E95420?logo=ubuntu&logoColor=white)
 ![Debian 12+](https://img.shields.io/badge/Debian-12%2B-A81D33?logo=debian&logoColor=white)
 
-[Install](#install) · [Use](#use) · [Differences from Windows](#differences-from-windows) · [Build](#build-from-source) · [Report a problem](https://github.com/richardyusan/a7zlinux/issues)
+[Install](#install) · [Fedora, Arch, openSUSE](#other-distributions-the-tgz-package) · [Use](#use) · [Differences from Windows](#differences-from-windows) · [Build](#build-from-source) · [Report a problem](https://github.com/richardyusan/a7zlinux/issues)
 
 ![7-Zip File Manager with the desktop theme](Linux/screenshots/file-manager-native.png)
 
@@ -85,12 +85,43 @@ sudo apt install ./a7zlinux_*_amd64.deb
 
 This way you do not get updates automatically.
 
+### Other distributions: the .tgz package
+
+For Fedora, Arch Linux, openSUSE and other distributions with Qt 6.2 or later and glibc 2.34 or later.
+It has the same programs as the `.deb` package, for `x86_64` and `aarch64`.
+
+**1. Install Qt 6**
+
+| Distribution | Command |
+| --- | --- |
+| Fedora | `sudo dnf install qt6-qtbase-gui qt6-qtsvg` |
+| Arch Linux, Manjaro | `sudo pacman -S --needed qt6-base qt6-svg` |
+| openSUSE Tumbleweed | `sudo zypper install libQt6Widgets6 libQt6DBus6 libQt6Svg6` |
+
+**2. Download and install**
+
+```sh
+wget https://github.com/richardyusan/a7zlinux/releases/latest/download/a7zlinux-linux-$(uname -m).tgz
+tar -xzf a7zlinux-linux-$(uname -m).tgz
+cd a7zlinux-*/
+sudo ./install.sh
+```
+
+`sudo ./install.sh` installs for all users, to `/usr/local`. Without `sudo` it installs only for you, to `~/.local`.
+To use another folder, add `--prefix FOLDER`. If something is missing, the script says what to install.
+
+To update, repeat step 2 with the new version. To try 7-Zip without installing it, run `files/bin/7zFM`.
+For the right-click menu in Files, also install the package `nautilus-python` (`python-nautilus` in Arch Linux).
+
 ### Uninstall
 
 ```sh
 sudo apt remove a7zlinux
 sudo rm /etc/apt/sources.list.d/a7zlinux.sources /etc/apt/keyrings/a7zlinux.asc
 ```
+
+If you installed the `.tgz` package, run `sudo /usr/local/lib/a7zlinux/uninstall.sh`,
+or `~/.local/lib/a7zlinux/uninstall.sh` if you installed it without `sudo`.
 
 Your settings stay in `~/.config/7-Zip`. Delete that folder too if you do not need them.
 
@@ -167,13 +198,13 @@ sudo apt install ./build/a7zlinux_*.deb
 | `CPP/Qt` | The Win32-compatible layer for Qt 6, and Linux versions of a few files |
 | `CPP/Qt/tools/rc2cpp.py` | Converts the original dialog and menu resources (`.rc`) to `Resources_gen.cpp` |
 | `Lang` | Language files of 7-Zip |
-| `Linux` | Desktop file, icons, MIME types, file manager extension, APT repository scripts |
+| `Linux` | Desktop file, icons, MIME types, file manager extension, scripts of APT repository and `.tgz` package |
 
 ## Publish a new version
 
 Add a new entry to the top of [Linux/changelog](Linux/changelog), for example `a7zlinux (26.06-2)`, and push it to `main`.
-[GitHub Actions](.github/workflows/package.yml) builds the packages, tests the installation in Ubuntu and Debian,
-and publishes the APT repository as a new release. It signs with the secret `APT_SIGNING_KEY`.
+[GitHub Actions](.github/workflows/package.yml) builds the packages, tests the installation in Ubuntu, Debian, Fedora, Arch Linux and openSUSE,
+and publishes them with the APT repository as a new release. It signs with the secret `APT_SIGNING_KEY`.
 
 ## License
 

@@ -29,29 +29,7 @@ apt-cache policy a7zlinux
 # the package must be from the repository
 apt-cache policy a7zlinux | grep -F "${url%/}" > /dev/null
 
-cat > /tmp/a7zlinux-check.sh << 'EOF'
-set -eu
-cd "$(mktemp -d)"
-cp /usr/share/common-licenses/GPL-3 file.txt
-
-timeout 60 7zG a test.7z file.txt
-timeout 60 7zG x test.7z -oout
-cmp file.txt out/file.txt
-echo "OK: archive was created and extracted"
-
-7zFM test.7z &
-pid=$!
-n=0
-until xwininfo -root -tree | grep -F test.7z; do
-  n=$((n + 1))
-  [ $n -lt 30 ] || { echo "ERROR: no window of 7zFM"; xwininfo -root -tree; exit 1; }
-  sleep 1
-done
-kill -0 $pid
-kill $pid
-echo "OK: 7-Zip File Manager opened the archive"
-EOF
-xvfb-run -a sh /tmp/a7zlinux-check.sh
+xvfb-run -a sh "$(dirname "$0")/../check-programs.sh"
 
 apt-get remove -y -qq a7zlinux > /dev/null
 [ ! -e /usr/bin/7zFM ]
