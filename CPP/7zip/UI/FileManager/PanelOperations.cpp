@@ -119,7 +119,19 @@ void CPanel::DeleteItems(bool NON_CE_VAR(toRecycleBin))
   CSelectedState state;
   SaveSelectedState(state);
 
-  #ifndef UNDER_CE
+  #ifndef _WIN32
+  if (IsFSFolder() && toRecycleBin)
+  {
+    UStringVector paths;
+    const UString prefix = GetFsPath();
+    FOR_VECTOR (i, indices)
+      paths.Add(prefix + GetItemRelPath2(indices[i]));
+    CDisableNotify disableNotify(*this);
+    Qw_MoveToTrash_Ask(GetParent(), paths);
+    RefreshListCtrl(state);
+    return;
+  }
+  #elif !defined(UNDER_CE)
   // WM6 / SHFileOperationW doesn't ask user! So we use internal delete
   if (IsFSFolder() && toRecycleBin)
   {

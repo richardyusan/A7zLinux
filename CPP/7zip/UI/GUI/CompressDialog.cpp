@@ -105,7 +105,11 @@ static const unsigned kMaxDictChain = MY_ZSTD_CHAINLOG_MAX - 1;
 static const UInt32 kZstd_MAX_DictSize_Chain = (UInt32)1 << kMaxDictChain;
 */
 
+#ifdef _WIN32
 static LPCSTR const kExeExt = ".exe";
+#else
+static LPCSTR const kExeExt = ".run";
+#endif
 
 static const UInt32 g_Levels[] =
 {

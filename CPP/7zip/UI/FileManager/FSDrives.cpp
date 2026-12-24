@@ -24,6 +24,11 @@
 
 #include "resource.h"
 
+#ifndef _WIN32
+#include <sys/statvfs.h>
+#include "../../../Qt/LinuxMounts.h"
+#endif
+
 using namespace NWindows;
 using namespace NFile;
 using namespace NFind;
@@ -37,6 +42,8 @@ FString CDriveInfo::GetDeviceFileIoName() const
   f += Name;
   return f;
 }
+
+#ifdef _WIN32
 
 struct CPhysTempBuffer
 {
@@ -104,6 +111,8 @@ static HRESULT CopyFileSpec(CFSTR fromPath, CFSTR toPath,
   return S_OK;
 }
 
+#endif // _WIN32
+
 static const Byte kProps[] =
 {
   kpidName,
@@ -126,6 +135,8 @@ static const char * const kDriveTypes[] =
   , "CD-ROM"
   , "RAM disk"
 };
+
+#ifdef _WIN32
 
 Z7_COM7F_IMF(CFSDrives::LoadItems())
 {
@@ -208,6 +219,45 @@ Z7_COM7F_IMF(CFSDrives::LoadItems())
   return S_OK;
 }
 
+#else // _WIN32
+
+Z7_COM7F_IMF(CFSDrives::LoadItems())
+{
+  _drives.Clear();
+  CObjectVector<CMountInfo> mounts;
+  if (!GetMounts(mounts))
+    return GetLastError_noZero_HRESULT();
+  
+  FOR_VECTOR (i, mounts)
+  {
+    const CMountInfo &mount = mounts[i];
+    CDriveInfo di;
+    di.FullSystemName = mount.Path; // with path separator at the end
+    di.Name = mount.Path;
+    if (di.Name.Len() > 1)
+      di.Name.DeleteBack();
+    di.FileSystemName = fs2us(mount.FileSystem);
+    di.VolumeName = fs2us(mount.Label);
+    di.ClusterSize = 0;
+    di.DriveSize = 0;
+    di.FreeSpace = 0;
+    di.DriveType = mount.DriveType;
+    struct statvfs st;
+    if (statvfs(mount.Path, &st) == 0)
+    {
+      di.ClusterSize = st.f_frsize;
+      di.DriveSize = (UInt64)st.f_blocks * st.f_frsize;
+      di.FreeSpace = (UInt64)st.f_bavail * st.f_frsize;
+      di.KnownSizes = true;
+      di.KnownSize = true;
+    }
+    _drives.Add(di);
+  }
+  return S_OK;
+}
+
+#endif // _WIN32
+
 Z7_COM7F_IMF(CFSDrives::GetNumberOfItems(UInt32 *numItems))
 {
   *numItems = _drives.Size();
@@ -259,6 +309,11 @@ HRESULT CFSDrives::BindToFolderSpec(CFSTR name, IFolderFolder **resultFolder)
   if (_superMode)
     path = kSuperPrefix;
   path += name;
+  #ifndef _WIN32
+  if (!path.IsEmpty() && !IS_PATH_SEPAR(path[0]))
+    path.InsertAtFront(FCHAR_PATH_SEPARATOR);
+  NFile::NName::NormalizeDirPathPrefix(path);
+  #endif
   RINOK(fsFolderSpec->Init(path))
   *resultFolder = subFolder.Detach();
   return S_OK;
@@ -367,7 +422,7 @@ void CFSDrives::AddExt(FString &s, unsigned index) const
 
 HRESULT CFSDrives::GetFileSize(unsigned index, UInt64& fileSize) const
 {
-#ifdef Z7_DEVICE_FILE
+#if defined(Z7_DEVICE_FILE) && defined(_WIN32)
   NIO::CInFile inFile;
   if (!inFile.Open(_drives[index].GetDeviceFileIoName()))
     return GetLastError_noZero_HRESULT();
@@ -393,6 +448,14 @@ Z7_COM7F_IMF(CFSDrives::CopyTo(Int32 moveMode, const UInt32 *indices, UInt32 num
     return E_NOTIMPL;
   if (!_volumeMode)
     return E_NOTIMPL;
+
+  #ifndef _WIN32
+  // there is no volume mode in Linux
+  UNUSED_VAR(indices)
+  UNUSED_VAR(path)
+  UNUSED_VAR(callback)
+  return E_NOTIMPL;
+  #else
 
   UInt64 totalSize = 0;
   UInt32 i;
@@ -472,6 +535,7 @@ Z7_COM7F_IMF(CFSDrives::CopyTo(Int32 moveMode, const UInt32 *indices, UInt32 num
   }
 
   return S_OK;
+  #endif
 }
 
 Z7_COM7F_IMF(CFSDrives::CopyFrom(Int32 /* moveMode */, const wchar_t * /* fromFolderPath */,

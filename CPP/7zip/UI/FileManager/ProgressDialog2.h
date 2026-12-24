@@ -107,7 +107,12 @@ class CProgressDialog: public NWindows::NControl::CModalDialog
 {
   bool _isDir;
   bool _wasCreated;
+  #ifdef _WIN32
   bool _needClose;
+  #else
+  volatile bool _needClose;
+  volatile bool _createDialogRequested;
+  #endif
   bool _errorsWereDisplayed;
   bool _waitCloseByCancelButton;
   bool _cancelWasPressed;
@@ -259,6 +264,9 @@ public:
   CProgressDialog();
   void WaitCreating()
   {
+    #ifndef _WIN32
+    _createDialogRequested = true;
+    #endif
     _createDialogEvent.Set();
     _dialogCreatedEvent.Lock();
   }

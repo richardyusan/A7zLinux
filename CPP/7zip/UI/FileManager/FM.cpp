@@ -24,7 +24,7 @@
 #include "../../../Windows/NtCheck.h"
 #include "../../../Windows/System.h"
 
-#ifndef UNDER_CE
+#ifdef _WIN32
 #include "../../../Windows/SecurityUtils.h"
 #endif
 
@@ -68,11 +68,9 @@ extern
 size_t g_RAM_Size;
 size_t g_RAM_Size;
 
-#ifdef _WIN32
 extern
 HINSTANCE g_hInstance;
 HINSTANCE g_hInstance;
-#endif
 
 HWND g_HWND;
 
@@ -82,7 +80,7 @@ static UString g_ArcFormat;
 // HRESULT LoadGlobalCodecs();
 void FreeGlobalCodecs();
 
-#ifndef UNDER_CE
+#if defined(_WIN32) && !defined(UNDER_CE)
 
 #ifdef Z7_USE_DYN_ComCtl32Version
 Z7_DIAGNOSTIC_IGNORE_CAST_FUNCTION
@@ -491,7 +489,9 @@ static void Set_Wow64()
 bool IsLargePageSupported();
 bool IsLargePageSupported()
 {
-  #ifdef _WIN64
+  #ifndef _WIN32
+  return false;
+  #elif defined(_WIN64)
   return true;
   #else
 
@@ -508,7 +508,13 @@ bool IsLargePageSupported()
   #endif
 }
 
-#ifndef UNDER_CE
+#ifndef _WIN32
+
+extern
+bool g_SymLink_Supported;
+bool g_SymLink_Supported = true;
+
+#elif !defined(UNDER_CE)
 
 static void SetMemoryLock()
 {
@@ -579,6 +585,10 @@ static void ErrorMessage(const char *s)
 #define NT_CHECK_FAIL_ACTION ErrorMessage("Unsupported Windows version"); return 1;
 #endif
 
+#ifndef _WIN32
+bool ShellMenu_Run(const UStringVector &args); // Qt/ShellMenu.cpp
+#endif
+
 static int WINAPI WinMain2(int nCmdShow)
 {
   g_RAM_Size_Defined = NSystem::GetRamSize(g_RAM_Size);
@@ -622,7 +632,7 @@ static int WINAPI WinMain2(int nCmdShow)
 
   InitCommonControls();
 
-#ifdef Z7_USE_DYN_ComCtl32Version
+#if defined(_WIN32) && defined(Z7_USE_DYN_ComCtl32Version)
   g_ComCtl32Version = ::GetDllVersion(TEXT("comctl32.dll"));
   g_LVN_ITEMACTIVATE_Support = (g_ComCtl32Version >= MAKELONG(71, 4));
 #endif
@@ -635,12 +645,29 @@ static int WINAPI WinMain2(int nCmdShow)
   g_IsSmallScreen = !NWindows::NControl::IsDialogSizeOK(200, 200);
 
   // OleInitialize is required for drag and drop.
-  #ifndef UNDER_CE
+  #if defined(_WIN32) && !defined(UNDER_CE)
   OleInitialize(NULL);
   #endif
   // Maybe needs CoInitializeEx also ?
   // NCOM::CComInitializer comInitializer;
 
+  #ifndef _WIN32
+  UString paramString;
+  {
+    UStringVector args;
+    Qw_GetCommandArgs(args);
+    if (ShellMenu_Run(args))
+      return 0;
+    FOR_VECTOR (i, args)
+    {
+      const UString &arg = args[i];
+      if (paramString.IsEmpty() && (i != 0 || !arg.IsPrefixedBy("-t")))
+        paramString = arg;
+      else if (arg.IsPrefixedBy("-t"))
+        g_ArcFormat = arg.Ptr(2);
+    }
+  }
+  #else
   UString commandsString;
   // MessageBoxW(NULL, GetCommandLineW(), L"", 0);
 
@@ -658,6 +685,7 @@ static int WINAPI WinMain2(int nCmdShow)
   tailString.Trim();
   if (tailString.IsPrefixedBy("-t"))
     g_ArcFormat = tailString.Ptr(2);
+  #endif
 
   /*
   UStringVector switches;
@@ -747,6 +775,9 @@ static int WINAPI WinMain2(int nCmdShow)
   OutputDebugStringW(L"After LoadGlobalCodecs");
   */
 
+  #ifndef _WIN32
+  msg.wParam = (WPARAM)Qw_RunMessageLoop();
+  #else
   #ifndef _UNICODE
   if (g_IsNT)
   {
@@ -775,13 +806,14 @@ static int WINAPI WinMain2(int nCmdShow)
       }
     }
   }
+  #endif
 
   // Destructor of g_CodecsReleaser can release DLLs.
   // But we suppose that it's better to release DLLs here (before destructor).
   FreeGlobalCodecs();
 
   g_HWND = NULL;
-  #ifndef UNDER_CE
+  #if defined(_WIN32) && !defined(UNDER_CE)
   OleUninitialize();
   #endif
   return (int)msg.wParam;

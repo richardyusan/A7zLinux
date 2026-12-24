@@ -2,6 +2,10 @@
 
 #include "StdAfx.h"
 
+#ifndef _WIN32
+#include <stdlib.h>
+#endif
+
 #include "../../../Common/Lang.h"
 
 #include "../../../Windows/DLL.h"
@@ -166,6 +170,8 @@ void LangString_OnlyFromLangFile(UInt32 langID, UString &dest)
     dest = s;
 }
 
+#ifdef _WIN32
+
 static const char * const kLangs =
   "ar.bg.ca.zh.-tw.-cn.cs.da.de.el.en.es.fi.fr.he.hu.is."
   "it.ja.ko.nl.no.=nb.=nn.pl.pt.-br.rm.ro.ru.sr.=hr.-spl.-spc.=hr.=bs.sk.sq.sv.th.tr."
@@ -210,6 +216,8 @@ static void FindShortNames(UInt32 primeLang, AStringVector &names)
   }
 }
 
+#endif
+
 /*
 #include "../../../Common/IntToString.h"
 
@@ -238,6 +246,75 @@ static struct CC1Lang
 */
 
 // typedef LANGID (WINAPI *GetUserDefaultUILanguageP)();
+
+#ifndef _WIN32
+
+/* names[0]       : name of the file for main language: "pt"
+   names[subLang] : name of the file for language with region: "pt-br" */
+
+void Lang_GetShortNames_for_DefaultLang(AStringVector &names, unsigned &subLang)
+{
+  names.Clear();
+  subLang = 0;
+
+  // LANGUAGE is priority list. But it's ignored, if locale is "C"
+  AString s;
+  {
+    static const char * const kVars[] = { "LC_ALL", "LC_MESSAGES", "LANG" };
+    for (unsigned i = 0; i < Z7_ARRAY_SIZE(kVars) && s.IsEmpty(); i++)
+    {
+      const char *v = getenv(kVars[i]);
+      if (v)
+        s = v;
+    }
+    if (s.IsEmpty() || s == "C" || s == "POSIX" || s.IsPrefixedBy("C."))
+      return;
+    const char *list = getenv("LANGUAGE");
+    if (list && *list)
+    {
+      s = list;
+      const int pos = s.Find(':');
+      if (pos > 0)
+        s.DeleteFrom((unsigned)pos);
+    }
+  }
+
+  // "sr_RS.UTF-8@latin"
+  s.MakeLower_Ascii();
+  const bool isLatin = (s.Find("@latin") >= 0);
+  const bool isCyrillic = (s.Find("@cyrillic") >= 0);
+  for (unsigned i = 0; i < s.Len(); i++)
+    if (s[i] == '.' || s[i] == '@')
+    {
+      s.DeleteFrom(i);
+      break;
+    }
+  s.Replace('_', '-');
+
+  AString lang (s);
+  {
+    const int pos = lang.Find('-');
+    if (pos > 0)
+      lang.DeleteFrom((unsigned)pos);
+  }
+  if (lang == "no")
+    lang = "nb";
+  if (lang == "zh")
+    s = (s == "zh-tw" || s == "zh-hk" || s == "zh-mo" || s.Find("hant") >= 0) ? "zh-tw" : "zh-cn";
+  else if (lang == "sr")
+    s = isLatin ? "sr-spl" : "sr-spc";
+  else if (lang == "uz" && isCyrillic)
+    s = "uz-cyrl";
+  else if (lang == "pa")
+    s = "pa-in";
+  else if (lang == "ckb")
+    s = "ku-ckb";
+  names.Add(lang);
+  names.Add(s);
+  subLang = 1;
+}
+
+#else
 
 void Lang_GetShortNames_for_DefaultLang(AStringVector &names, unsigned &subLang)
 {
@@ -274,6 +351,9 @@ void Lang_GetShortNames_for_DefaultLang(AStringVector &names, unsigned &subLang)
   subLang = SUBLANGID(langID);
   FindShortNames(primLang, names);
 }
+
+
+#endif
 
 
 static void OpenDefaultLang()

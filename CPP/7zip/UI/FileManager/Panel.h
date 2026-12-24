@@ -667,7 +667,7 @@ public:
   bool InvokePluginCommand(unsigned id, IContextMenu *sevenZipContextMenu,
       IContextMenu *systemContextMenu);
 
-  void InvokeSystemCommand(const char *command);
+  bool InvokeSystemCommand(const char *command);
   void Properties();
   void EditCut();
   void EditCopy();
@@ -996,17 +996,27 @@ public:
 
 struct CExitEventLauncher
 {
+  #ifdef _WIN32
   NWindows::NSynchronization::CManualResetEvent _exitEvent;
   bool _needExit;
+  #else
+  volatile bool _exitWasRequested;
+  // it's called from working threads. It returns true, if exit was requested
+  bool WaitExit(unsigned milliseconds);
+  #endif
   unsigned _numActiveThreads;
   CRecordVector< ::CThread > _threads;
     
   CExitEventLauncher()
   {
+    #ifdef _WIN32
     _needExit = false;
     if (_exitEvent.Create(false) != S_OK)
       throw 9387173;
     _needExit = true;
+    #else
+    _exitWasRequested = false;
+    #endif
     _numActiveThreads = 0;
   }
 

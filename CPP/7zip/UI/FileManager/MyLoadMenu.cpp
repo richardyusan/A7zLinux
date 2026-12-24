@@ -778,7 +778,10 @@ bool ExecuteFileCommand(unsigned id)
     case IDM_VER_COMMIT:
     case IDM_VER_REVERT:
     case IDM_VER_DIFF:
-        g_App.VerCtrl(id); break;
+        #ifdef _WIN32
+        g_App.VerCtrl(id);
+        #endif
+        break;
 
     case IDM_SPLIT: g_App.Split(); break;
     case IDM_COMBINE: g_App.Combine(); break;

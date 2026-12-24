@@ -270,7 +270,11 @@ static UString GetProgramCommand()
 {
   UString s ('\"');
   s += fs2us(NDLL::GetModuleDirPrefix());
+  #ifdef _WIN32
   s += "7zFM.exe\" \"%1\"";
+  #else
+  s += "7zFM\" \"%1\"";
+  #endif
   return s;
 }
 

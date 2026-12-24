@@ -54,25 +54,25 @@ static void Print_Ptr(void *p, const char *s)
 #endif
 
 
-void CPanel::InvokeSystemCommand(const char *command)
+bool CPanel::InvokeSystemCommand(const char *command)
 {
   NCOM::CComInitializer comInitializer;
   if (!IsFsOrPureDrivesFolder())
-    return;
+    return false;
   CRecordVector<UInt32> operatedIndices;
   Get_ItemIndices_Operated(operatedIndices);
   if (operatedIndices.IsEmpty())
-    return;
+    return false;
   CMyComPtr<IContextMenu> contextMenu;
   if (CreateShellContextMenu(operatedIndices, contextMenu) != S_OK)
-    return;
+    return false;
 
   CMINVOKECOMMANDINFO ci;
   ZeroMemory(&ci, sizeof(ci));
   ci.cbSize = sizeof(CMINVOKECOMMANDINFO);
   ci.hwnd = GetParent();
   ci.lpVerb = command;
-  contextMenu->InvokeCommand(&ci);
+  return contextMenu->InvokeCommand(&ci) == S_OK;
 }
 
 static const char * const kSeparator = "------------------------";
@@ -175,8 +175,14 @@ void CPanel::Properties()
   _folder.QueryInterface(IID_IGetFolderArcProps, &getFolderArcProps);
   if (!getFolderArcProps)
   {
-    InvokeSystemCommand("properties");
+    if (InvokeSystemCommand("properties"))
+      return;
+    #ifdef _WIN32
     return;
+    #endif
+    // there is no file manager that can show the properties: we use the dialog of 7-Zip
+    if (!IsFsOrPureDrivesFolder())
+      return;
   }
   
   {
@@ -473,6 +479,22 @@ void CPanel::EditPaste()
 
 
 
+#ifndef _WIN32
+
+HRESULT CPanel::CreateShellContextMenu(
+    const CRecordVector<UInt32> &operatedIndices,
+    CMyComPtr<IContextMenu> &systemContextMenu)
+{
+  systemContextMenu.Release();
+  if (operatedIndices.IsEmpty())
+    return E_FAIL;
+  UStringVector paths;
+  GetFilePaths(operatedIndices, paths);
+  return Qw_CreateShellContextMenu(GetParent(), paths, &systemContextMenu);
+}
+
+#else // _WIN32
+
 struct CFolderPidls
 {
   LPITEMIDLIST parent;
@@ -616,6 +638,8 @@ HRESULT CPanel::CreateShellContextMenu(
   }
   return S_OK;
 }
+
+#endif // _WIN32
 
 
 // #define SHOW_DEBUG_FM_CTX_MENU
@@ -1070,7 +1094,7 @@ bool CPanel::InvokePluginCommand(unsigned id,
     result = systemContextMenu->InvokeCommand(LPCMINVOKECOMMANDINFO(&commandInfo));
   else
     result = sevenZipContextMenu->InvokeCommand(LPCMINVOKECOMMANDINFO(&commandInfo));
-  if (result == NOERROR)
+  if (result == S_OK)
   {
     KillSelection();
     return true;

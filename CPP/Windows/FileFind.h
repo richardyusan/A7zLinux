@@ -142,6 +142,10 @@ public:
   }
  
   bool IsPosixLink() const { return S_ISLNK(mode); }
+  #ifdef Z7_QT_GUI
+  bool HasReparsePoint() const { return IsPosixLink(); }
+  bool IsDeviceFile() const { return S_ISBLK(mode) || S_ISCHR(mode); }
+  #endif
 
  #endif
 
@@ -272,6 +276,12 @@ typedef CFileInfo CDirEntry;
 #else // WIN32
 
 
+#ifdef Z7_QT_GUI
+/* it returns list of folders (with path separator at the end),
+   where disks and network shares are mounted. The first item is "/" */
+bool MyGetLogicalDriveStrings(CObjectVector<FString> &driveStrings);
+#endif
+
 struct CDirEntry
 {
   ino_t iNode;
@@ -306,6 +316,27 @@ public:
 
   bool Next(CDirEntry &fileInfo, bool &found);
   bool Fill_FileInfo(const CDirEntry &de, CFileInfo &fileInfo, bool followLink) const;
+  #ifdef Z7_QT_GUI
+  // files that were deleted after readdir() call are skipped
+  bool Next(CFileInfo &fileInfo, bool &found, bool followLink = false)
+  {
+    for (;;)
+    {
+      CDirEntry de;
+      if (!Next(de, found))
+        return false;
+      if (!found || Fill_FileInfo(de, fileInfo, followLink))
+        return true;
+      if (followLink && Fill_FileInfo(de, fileInfo, false)) // broken link
+        return true;
+    }
+  }
+  bool Next(CFileInfo &fileInfo)
+  {
+    bool found;
+    return Next(fileInfo, found) && found;
+  }
+  #endif
   bool DirEntry_IsDir(const CDirEntry &de, bool followLink) const
   {
 #if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__)

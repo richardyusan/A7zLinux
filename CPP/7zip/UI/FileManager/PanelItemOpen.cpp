@@ -4,7 +4,13 @@
 
 #include "../../../Common/MyWindows.h"
 
+#ifdef _WIN32
 #include <TlHelp32.h>
+#else
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 
 #include "../../../Common/IntToString.h"
 
@@ -61,7 +67,7 @@ extern bool g_IsNT;
 
 
 
-#ifndef UNDER_CE
+#if defined(_WIN32) && !defined(UNDER_CE)
 
 class CProcessSnapshot
 {
@@ -153,7 +159,7 @@ public:
 */
 
 
-#ifndef UNDER_CE
+#if defined(_WIN32) && !defined(UNDER_CE)
 
 EXTERN_C_BEGIN
 
@@ -279,6 +285,8 @@ static void GetSnapshot(CObjectVector<CSnapshotProcess> &items)
 
 #endif
 
+
+#ifdef _WIN32
 
 class CChildProcesses
 {
@@ -422,9 +430,16 @@ public:
 };
 
 
+#endif // _WIN32
+
+
 struct CTmpProcessInfo: public CTempFileInfo
 {
+  #ifdef _WIN32
   CChildProcesses Processes;
+  #else
+  CProcess Process;
+  #endif
   HWND Window;
   UString FullPathFolderPrefix;
   bool UsePassword;
@@ -700,6 +715,26 @@ static WRes StartAppWithParams(const UString &cmd, const UStringVector &paramVec
   UString prg;
 
   SplitCmdLineSmart(cmd, prg, param);
+
+  #ifndef _WIN32
+  {
+    // the command without quotes also can contain switches in Linux version
+    if (param.IsEmpty() && !NFind::DoesFileExist_FollowLink(us2fs(prg)))
+    {
+      const int pos = prg.Find(L' ');
+      if (pos > 0)
+      {
+        param = prg.Ptr((unsigned)pos + 1);
+        prg.DeleteFrom((unsigned)pos);
+      }
+    }
+    UStringVector args;
+    SplitString(param, args);
+    FOR_VECTOR (i, paramVector)
+      args.Add(paramVector[i]);
+    return process.Create(prg, args, NULL);
+  }
+  #else
   
   param.Trim();
 
@@ -713,6 +748,7 @@ static WRes StartAppWithParams(const UString &cmd, const UStringVector &paramVec
   }
   
   return process.Create(prg, param, NULL);
+  #endif
 }
 
 
@@ -722,7 +758,12 @@ static HRESULT StartEditApplication(const UString &path, bool useEditor, HWND wi
   ReadRegEditor(useEditor, command);
   if (command.IsEmpty())
   {
-    #ifdef UNDER_CE
+    #ifndef _WIN32
+    if (process.CreateForDocument(path, NULL, "text/plain"))
+      return S_OK;
+    ::MessageBoxW(window, LangString(IDS_CANNOT_START_EDITOR), L"7-Zip", MB_OK | MB_ICONSTOP);
+    return E_FAIL;
+    #elif defined(UNDER_CE)
     command = "\\Windows\\";
     #else
     FString winDir;
@@ -731,7 +772,9 @@ static HRESULT StartEditApplication(const UString &path, bool useEditor, HWND wi
     NName::NormalizeDirPathPrefix(winDir);
     command = fs2us(winDir);
     #endif
+    #ifdef _WIN32
     command += "notepad.exe";
+    #endif
   }
 
   UStringVector params;
@@ -1101,6 +1144,132 @@ LRESULT CPanel::OnOpenItemChanged(LPARAM lParam)
 
 CExitEventLauncher g_ExitEventLauncher;
 
+#ifndef _WIN32
+
+bool CExitEventLauncher::WaitExit(unsigned milliseconds)
+{
+  for (unsigned i = 0;; i += 50)
+  {
+    if (_exitWasRequested)
+      return true;
+    if (i >= milliseconds)
+      return false;
+    usleep(50 * 1000);
+  }
+}
+
+void CExitEventLauncher::Exit(bool hardExit)
+{
+  _exitWasRequested = true;
+  if (_numActiveThreads == 0)
+    return;
+  FOR_VECTOR (i, _threads)
+  {
+    ::CThread &th = _threads[i];
+    if (!Thread_WasCreated(&th))
+      continue;
+    // The thread can show MessageBox that is processed by this (GUI) thread.
+    for (unsigned k = 0;; k++)
+    {
+      if (pthread_tryjoin_np(th._tid, NULL) == 0)
+      {
+        th._created = 0;
+        break;
+      }
+      if (hardExit && k >= 10)
+      {
+        Thread_Close(&th);
+        break;
+      }
+      Qw_ProcessCallsFromThreads(10);
+    }
+    _numActiveThreads--;
+  }
+}
+
+
+static THREAD_FUNC_DECL MyThreadFunction(void *param)
+{
+  CMyUniquePtr<CTmpProcessInfo> tpi((CTmpProcessInfo *)param);
+
+  /*
+    (simple mode) : the program works until user closes the document.
+                    We check the file after exit from program.
+    (complex mode): the started process was finished fast. So the document probably
+                    was opened in another process that worked already, and
+                    we don't know when user will close the document.
+                    So we check the timestamp of the file from time to time.
+  */
+  bool isComplexMode = true;
+
+  if (tpi->Process.IsCreated())
+  {
+    const DWORD startTime = GetTickCount();
+    while (tpi->Process.IsRunning())
+      if (g_ExitEventLauncher.WaitExit(100))
+        return THREAD_FUNC_RET_ZERO; // the program still uses that file
+    isComplexMode = (GetTickCount() - startTime < 2 * 1000);
+  }
+
+  bool wasUpdated = false;
+  NFind::CFileInfo prevInfo = tpi->FileInfo;
+
+  for (;;)
+  {
+    const bool needExit = isComplexMode && g_ExitEventLauncher.WaitExit(1000);
+    NFind::CFileInfo newFileInfo;
+    if (!newFileInfo.Find(tpi->FilePath))
+    {
+      // the editor can replace the file
+      if (!isComplexMode || needExit)
+        break;
+      continue;
+    }
+
+    // in complex mode we wait until the writing to file is finished
+    const bool isStable = (!isComplexMode
+        || (prevInfo.Size == newFileInfo.Size && Compare_FiTime(&prevInfo.MTime, &newFileInfo.MTime) == 0));
+    prevInfo = newFileInfo;
+
+    if (tpi->WasChanged_from_TempFileInfo(newFileInfo) && (isStable || needExit))
+    {
+      UString m = MyFormatNew(IDS_CANNOT_UPDATE_FILE, fs2us(tpi->FilePath));
+      if (tpi->ReadOnly)
+      {
+        m.Add_LF();
+        AddLangString(m, IDS_PROP_READ_ONLY);
+        m.Add_LF();
+        m += tpi->FullPathFolderPrefix;
+        ::MessageBoxW(g_HWND, m, L"7-Zip", MB_OK | MB_ICONSTOP);
+        return THREAD_FUNC_RET_ZERO;
+      }
+      const UString message = MyFormatNew(IDS_WANT_UPDATE_MODIFIED_FILE, tpi->RelPath);
+      if (::MessageBoxW(g_HWND, message, L"7-Zip", MB_YESNOCANCEL | MB_ICONQUESTION) == IDYES)
+        if (SendMessage(tpi->Window, kOpenItemChanged, 0, (LONG_PTR)tpi.get()) != 1)
+        {
+          ::MessageBoxW(g_HWND, m, L"7-Zip", MB_OK | MB_ICONSTOP);
+          return THREAD_FUNC_RET_ZERO;
+        }
+      wasUpdated = true;
+      tpi->FileInfo = newFileInfo;
+    }
+
+    if (!isComplexMode || needExit)
+      break;
+  }
+
+  {
+    NFind::CFileInfo newFileInfo;
+    const bool finded = newFileInfo.Find(tpi->FilePath);
+    if (!finded || !tpi->WasChanged_from_TempFileInfo(newFileInfo)
+        || (wasUpdated && !isComplexMode))
+      tpi->DeleteDirAndFile();
+  }
+  return THREAD_FUNC_RET_ZERO;
+}
+
+#else // _WIN32
+
 void CExitEventLauncher::Exit(bool hardExit)
 {
   if (_needExit)
@@ -1321,6 +1490,8 @@ static THREAD_FUNC_DECL MyThreadFunction(void *param)
   
   return 0;
 }
+
+#endif // _WIN32
 
 
 /*
@@ -1761,7 +1932,11 @@ void CPanel::OpenItemInArchive(unsigned index, bool tryInternal, bool tryExterna
 
   CTmpProcessInfoRelease tmpProcessInfoRelease(*tpi);
 
+  #ifndef _WIN32
+  CProcess &process = tpi->Process;
+  #else
   CProcess process;
+  #endif
   HRESULT res;
   if (editMode)
     res = StartEditApplication(fs2us(tempFilePath), useEditor,
@@ -1774,7 +1949,11 @@ void CPanel::OpenItemInArchive(unsigned index, bool tryInternal, bool tryExterna
       GetParent(),
       process);
 
+  #ifdef _WIN32
   if ((HANDLE)process == NULL)
+  #else
+  if (!process.IsCreated())
+  #endif
   {
     // win7 / win10 work so for some extensions (pdf, html ..);
     DEBUG_PRINT("#### (HANDLE)process == 0");
@@ -1788,8 +1967,10 @@ void CPanel::OpenItemInArchive(unsigned index, bool tryInternal, bool tryExterna
   tpi->FileIndex = index;
   tpi->RelPath = relPath;
   
+  #ifdef _WIN32
   if ((HANDLE)process)
     tpi->Processes.SetMainProcess(process.Detach());
+  #endif
 
   ::CThread th;
   if (Thread_Create(&th, MyThreadFunction, tpi.get()) != 0)

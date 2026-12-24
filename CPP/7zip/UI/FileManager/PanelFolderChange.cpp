@@ -422,7 +422,7 @@ void CPanel::LoadFullPathAndShow()
   if (!path.IsEmpty())
   {
     const unsigned rootPrefixSize = NName::GetRootPrefixSize(path);
-    if (rootPrefixSize == 0 && path[0] != '\\')
+    if (rootPrefixSize == 0 && !IS_PATH_SEPAR(path[0]))
     {
       int iconIndex = -1;
       UString name_Computer = RootFolder_GetName_Computer(iconIndex);
@@ -446,7 +446,7 @@ void CPanel::LoadFullPathAndShow()
         DWORD attrib = FILE_ATTRIBUTE_DIRECTORY;
         CFileInfo info;
         if (info.Find(us2fs(path)))
-          attrib = info.Attrib;
+          attrib = info.GetWinAttrib();
         NName::If_IsSuperPath_RemoveSuperPrefix(path);
         item.iImage = GetRealIconIndex_for_DirPath(us2fs(path), attrib);
       }
@@ -458,14 +458,14 @@ void CPanel::LoadFullPathAndShow()
         if (path.Len() > 3) // is not "c:\\"
         {
           // PhysicalDrive
-          if (path.Back() == '\\')
+          if (IS_PATH_SEPAR(path.Back()))
             path.DeleteBack();
         }
         item.iImage = Shell_GetFileInfo_SysIconIndex_for_Path(us2fs(path), FILE_ATTRIBUTE_ARCHIVE);
       }
       else
       {
-        if (path.Back() == '\\')
+        if (IS_PATH_SEPAR(path.Back()))
           path.DeleteBack();
         bool need_Fs_Check = true;
         bool is_File = false;
@@ -487,7 +487,7 @@ void CPanel::LoadFullPathAndShow()
           const bool finded = info.Find(us2fs(path));
           DWORD attrib = FILE_ATTRIBUTE_DIRECTORY;
           if (finded)
-            attrib = info.Attrib;
+            attrib = info.GetWinAttrib();
           item.iImage = Shell_GetFileInfo_SysIconIndex_for_Path(us2fs(path), attrib);
         }
         if (item.iImage <= 0 && is_File)
@@ -675,9 +675,9 @@ bool CPanel::OnComboBoxCommand(UINT code, LPARAM /* param */, LRESULT &result)
           CFileInfo info;
           DWORD attrib = FILE_ATTRIBUTE_DIRECTORY;
           if (info.Find(us2fs(sumPath)) && info.IsDir())
-            attrib = info.Attrib;
+            attrib = info.GetWinAttrib();
           UString s = sumPath.Ptr(prefix0.Len());
-          if (!s.IsEmpty())
+          if (s.Len() > 1) // we keep "/"
           {
             const wchar_t c = s.Back();
             if (IS_PATH_SEPAR(c))
@@ -742,7 +742,7 @@ bool CPanel::OnComboBoxCommand(UINT code, LPARAM /* param */, LRESULT &result)
           {
             CFileInfo info;
             if (info.Find(us2fs(sumPath)))
-              attrib = info.Attrib;
+              attrib = info.GetWinAttrib();
           }
           iconIndex = Shell_GetFileInfo_SysIconIndex_for_Path(us2fs(sumPath), attrib);
         }
@@ -779,7 +779,7 @@ bool CPanel::OnComboBoxCommand(UINT code, LPARAM /* param */, LRESULT &result)
           FString s = driveStrings[i];
           ComboBoxPaths.Add(fs2us(s));
           int iconIndex2 = GetRealIconIndex_for_DirPath(s, FILE_ATTRIBUTE_DIRECTORY);
-          if (!s.IsEmpty())
+          if (s.Len() > 1) // we keep "/"
           {
             const FChar c = s.Back();
             if (IS_PATH_SEPAR(c))
@@ -789,11 +789,13 @@ bool CPanel::OnComboBoxCommand(UINT code, LPARAM /* param */, LRESULT &result)
           AddComboBoxItem(fs2us(s), iconIndex2, 1, false);
         }
       }
+      #ifdef _WIN32 // network disks are in list of disks in Linux
       {
         int iconIndex;
         const UString name = RootFolder_GetName_Network(iconIndex);
         AddComboBoxItem(name, iconIndex, 0, true);
       }
+      #endif
 
 #endif
     

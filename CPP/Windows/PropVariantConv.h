@@ -4,6 +4,9 @@
 #define ZIP7_INC_PROP_VARIANT_CONV_H
 
 #include "../Common/MyTypes.h"
+#ifdef Z7_QT_GUI
+#include "TimeUtils.h"
+#endif
 
 // provide at least 32 bytes for buffer including zero-end
 
@@ -23,6 +26,15 @@ extern bool g_Timestamp_Show_UTC;
 
 bool ConvertUtcFileTimeToString(const FILETIME &ft, char *s, int level = kTimestampPrintLevel_SEC) throw();
 bool ConvertUtcFileTimeToString(const FILETIME &ft, wchar_t *s, int level = kTimestampPrintLevel_SEC) throw();
+#ifdef Z7_QT_GUI
+template <typename T>
+inline bool ConvertUtcFileTimeToString(const CFiTime &fiTime, T *s, int level = kTimestampPrintLevel_SEC)
+{
+  FILETIME ft;
+  FiTime_To_FILETIME(fiTime, ft);
+  return ConvertUtcFileTimeToString(ft, s, level);
+}
+#endif
 bool ConvertUtcFileTimeToString2(const FILETIME &ft, unsigned ns100, char *s, int level = kTimestampPrintLevel_SEC, unsigned flags = 0) throw();
 bool ConvertUtcFileTimeToString2(const FILETIME &ft, unsigned ns100, wchar_t *s, int level = kTimestampPrintLevel_SEC) throw();
 

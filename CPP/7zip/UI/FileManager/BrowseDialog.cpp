@@ -583,7 +583,7 @@ HRESULT CBrowseDialog::Reload(const UString &pathPrefix, const UString &selected
     FOR_VECTOR (i, drives)
     {
       const FString &d = drives[i];
-      if (d.Len() < 2 || d.Back() != '\\')
+      if (d.Len() < 2 || d.Back() != FCHAR_PATH_SEPARATOR)
         return E_FAIL;
       CFileInfo &fi = files.AddNew();
       fi.SetAsDir();
@@ -696,7 +696,7 @@ HRESULT CBrowseDialog::Reload(const UString &pathPrefix, const UString &selected
     }
     else
     #endif
-      item.iImage = _extToIconMap.GetIconIndex(fi.Attrib, fullPath);
+      item.iImage = _extToIconMap.GetIconIndex(fi.GetWinAttrib(), fullPath);
     if (item.iImage < 0)
         item.iImage = 0;
     _list.InsertItem(&item);
@@ -943,7 +943,7 @@ bool CBrowseInfo::BrowseForFile(const CObjectVector<CBrowseFilterInfo> &filters)
       return true;
     FilePath = filePath_Store;
 
-  #ifdef UNDER_CE
+  #if defined(UNDER_CE) || !defined(_WIN32)
     return false;
   #else
     // maybe we must use GetLastError in WinCE.

@@ -4,6 +4,10 @@
 
 // #include  <stdio.h>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include "Update.h"
 
 #include "../../../Common/StringConvert.h"
@@ -45,7 +49,7 @@ using namespace NFile;
 using namespace NDir;
 using namespace NName;
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(Z7_QT_GUI)
 static CFSTR const kTempFolderPrefix = FTEXT("7zE");
 #endif
 
@@ -188,6 +192,10 @@ static const char * const kSFXExtension =
   #else
     "";
   #endif
+
+#ifdef Z7_QT_GUI
+bool Qw_SendMail(const FStringVector &paths, const UString &address); // Qt/QwSystem.cpp
+#endif
 
 bool CUpdateOptions::InitFormatIndex(const CCodecs *codecs,
     const CObjectVector<COpenType> &types, const UString &arcPath)
@@ -1442,7 +1450,7 @@ HRESULT UpdateArchive(
   FString tempDirPrefix;
   bool usesTempDir = false;
   
-  #ifdef _WIN32
+  #if defined(_WIN32) || defined(Z7_QT_GUI)
   CTempDir tempDirectory;
   if (options.EMailMode && options.EMailRemoveAfter)
   {
@@ -1696,6 +1704,43 @@ HRESULT UpdateArchive(
     }
   }
 
+  #ifndef _WIN32
+  if (options.SfxMode && !options.StdOutMode && options.VolumesSizes.Size() == 0)
+  {
+    // SFX archive must be executable for users that can read it
+    struct stat st;
+    const FString sfxPath = us2fs(arcPath);
+    if (stat(sfxPath, &st) == 0 && S_ISREG(st.st_mode))
+      chmod(sfxPath, (st.st_mode & 0777) | ((st.st_mode & 0444) >> 2));
+  }
+  #endif
+
+
+  #ifdef Z7_QT_GUI
+
+  if (options.EMailMode)
+  {
+    FStringVector fullPaths;
+    FOR_VECTOR (i, options.Commands)
+    {
+      const FString finalPath = us2fs(options.Commands[i].ArchivePath.GetFinalPath());
+      FString arcPath2;
+      if (!MyGetFullPathName(finalPath, arcPath2))
+        return errorInfo.SetFromLastError("GetFullPathName error", finalPath);
+      fullPaths.Add(arcPath2);
+    }
+    // mail program can read the file later. So we don't delete temp folder here.
+    tempDirectory.DisableDeleting();
+    if (!Qw_SendMail(fullPaths, options.EMailAddress))
+    {
+      errorInfo.SystemError = (DWORD)E_FAIL;
+      errorInfo.Message = "xdg-email cannot start mail program";
+      errorInfo.FileNames = fullPaths;
+      return errorInfo.Get_HRESULT_Error();
+    }
+  }
+
+  #endif
 
   #if defined(_WIN32) && !defined(UNDER_CE)
 

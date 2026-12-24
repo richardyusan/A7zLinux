@@ -1645,8 +1645,13 @@ Z7_COM7F_IMF(CAgent::Open(
       return GetLastError_noZero_HRESULT();
     if (fi.IsDir())
       return E_FAIL;
-    _attrib = fi.Attrib;
-    _isDeviceFile = fi.IsDevice;
+    _attrib = fi.GetWinAttrib();
+    _isDeviceFile =
+      #ifdef _WIN32
+        fi.IsDevice;
+      #else
+        fi.IsDeviceFile();
+      #endif
     FString dirPrefix, fileName;
     if (NFile::NDir::GetFullPathAndSplit(us2fs(_archiveFilePath), dirPrefix, fileName))
     {
@@ -1692,7 +1697,7 @@ Z7_COM7F_IMF(CAgent::Open(
     if (!inStream)
     {
       arc.MTime.Set_From_FiTime(fi.MTime);
-      arc.MTime.Def = !fi.IsDevice;
+      arc.MTime.Def = !_isDeviceFile;
     }
     
     ArchiveType = GetTypeOfArc(arc);

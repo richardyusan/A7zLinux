@@ -142,6 +142,17 @@ struct CProcessAffinity
   UInt32 GetNumSystemThreads() const { return (UInt32)numSysThreads; }
   BOOL Get();
 
+  void Get_and_return_NumProcessThreads_and_SysThreads(UInt32 &numProcessThreads, UInt32 &numSystemThreads)
+  {
+    numProcessThreads = 1;
+    numSystemThreads = 1;
+    if (Get())
+    {
+      numProcessThreads = GetNumProcessThreads();
+      numSystemThreads = GetNumSystemThreads();
+    }
+  }
+
   #ifdef Z7_AFFINITY_SUPPORTED
 
   CCpuSet cpu_set;

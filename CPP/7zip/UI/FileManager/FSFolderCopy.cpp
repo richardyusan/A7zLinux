@@ -2,6 +2,10 @@
 
 #include "StdAfx.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "../../../Common/MyWindows.h"
 
 #include "../../../Common/Defs.h"
@@ -22,6 +26,7 @@ using namespace NFile;
 using namespace NDir;
 using namespace NName;
 using namespace NFind;
+using namespace NTime;
 
 #ifndef _UNICODE
 extern bool g_IsNT;
@@ -59,8 +64,13 @@ HRESULT CCopyStateIO::MyCopyFile(CFSTR inPath, CFSTR outPath, DWORD attrib)
     
     for (;;)
     {
+      #ifdef _WIN32
       UInt32 num;
       if (!inFile.Read(buf, kBufSize, num))
+      #else
+      size_t num;
+      if (!inFile.ReadFull(buf, kBufSize, num))
+      #endif
       {
         ErrorFileIndex = 0;
         return S_OK;
@@ -68,8 +78,13 @@ HRESULT CCopyStateIO::MyCopyFile(CFSTR inPath, CFSTR outPath, DWORD attrib)
       if (num == 0)
         break;
       
+      #ifdef _WIN32
       UInt32 written = 0;
       if (!outFile.Write(buf, num, written))
+      #else
+      size_t written = 0;
+      if (outFile.write_full(buf, num, written) < 0)
+      #endif
       {
         ErrorFileIndex = 1;
         return S_OK;
@@ -93,7 +108,7 @@ HRESULT CCopyStateIO::MyCopyFile(CFSTR inPath, CFSTR outPath, DWORD attrib)
      So we need INVALID_FILE_ATTRIBUTES for alt stream here */
   
   if (attrib != INVALID_FILE_ATTRIBUTES)
-    SetFileAttrib(outPath, attrib);
+    SetFileAttrib_PosixHighDetect(outPath, attrib);
 
   if (DeleteSrcFile)
   {
@@ -130,6 +145,8 @@ struct CProgressInfo
 
   void Init() { ProgressResult = S_OK; }
 };
+
+#ifdef _WIN32
 
 #ifndef PROGRESS_CONTINUE
 
@@ -219,6 +236,8 @@ typedef BOOL (WINAPI * Func_MoveFileWithProgressW)(
     );
 #endif
 
+#endif // _WIN32
+
 struct CCopyState
 {
   CProgressInfo ProgressInfo;
@@ -240,7 +259,9 @@ public:
   CCopyState();
 #endif
 
+  #ifdef _WIN32
   bool CopyFile_NT(const wchar_t *oldFile, const wchar_t *newFile);
+  #endif
   bool CopyFile_Sys(CFSTR oldFile, CFSTR newFile);
   bool MoveFile_Sys(CFSTR oldFile, CFSTR newFile);
 
@@ -253,6 +274,8 @@ HRESULT CCopyState::CallProgress()
 {
   return ProgressInfo.Progress->SetCompleted(&ProgressInfo.StartPos);
 }
+
+#ifdef _WIN32
 
 #ifdef Z7_USE_DYN_MoveFileWithProgressW
 
@@ -415,6 +438,97 @@ bool CCopyState::MoveFile_Sys(CFSTR oldFile, CFSTR newFile)
     return MyMoveFile(oldFile, newFile);
 }
 
+#else // _WIN32
+
+// the destination file must not exist
+bool CCopyState::CopyFile_Sys(CFSTR oldFile, CFSTR newFile)
+{
+  struct stat st;
+  if (lstat(oldFile, &st) != 0)
+    return false;
+  
+  if (S_ISLNK(st.st_mode))
+  {
+    AString target;
+    const unsigned kSize = 1 << 13;
+    const ssize_t len = readlink(oldFile, target.GetBuf(kSize), kSize);
+    target.ReleaseBuf_SetEnd(len > 0 ? (unsigned)len : 0);
+    if (len < 0)
+      return false;
+    return symlink(target, newFile) == 0;
+  }
+
+  if (!S_ISREG(st.st_mode))
+  {
+    errno = EOPNOTSUPP;
+    return false;
+  }
+
+  bool res = true;
+  {
+    NIO::CInFile inFile;
+    if (!inFile.Open(oldFile))
+      return false;
+    NIO::COutFile outFile;
+    if (!outFile.Create_NEW(newFile))
+      return false;
+    const size_t kBufSize = 1 << 20;
+    CByteArr buf(kBufSize);
+    UInt64 completed = ProgressInfo.StartPos;
+    for (;;)
+    {
+      size_t num, written;
+      if (!inFile.ReadFull(buf, kBufSize, num))
+        { res = false; break; }
+      if (num == 0)
+        break;
+      if (outFile.write_full(buf, num, written) < 0 || written != num)
+        { res = false; break; }
+      completed += num;
+      ProgressInfo.ProgressResult = ProgressInfo.Progress->SetCompleted(&completed);
+      if (ProgressInfo.ProgressResult != S_OK)
+      {
+        errno = ECANCELED;
+        res = false;
+        break;
+      }
+    }
+    if (res)
+    {
+      const CFiTime aTime = ST_ATIME(st);
+      const CFiTime mTime = ST_MTIME(st);
+      outFile.SetTime(NULL, &aTime, &mTime);
+      res = outFile.Close();
+    }
+  }
+  const int error = errno;
+  if (res)
+    chmod(newFile, st.st_mode & 0777);
+  else
+    unlink(newFile);
+  errno = error;
+  return res;
+}
+
+bool CCopyState::MoveFile_Sys(CFSTR oldFile, CFSTR newFile)
+{
+  if (MyMoveFile_NoReplace(oldFile, newFile))
+    return true;
+  if (errno != EXDEV)
+    return false;
+  struct stat st;
+  if (lstat(oldFile, &st) != 0)
+    return false;
+  if (S_ISDIR(st.st_mode))
+  {
+    errno = EXDEV; // the caller moves items of folder one by one
+    return false;
+  }
+  return CopyFile_Sys(oldFile, newFile) && unlink(oldFile) == 0;
+}
+
+#endif // _WIN32
+
 static HRESULT SendMessageError(IFolderOperationsExtractCallback *callback,
     const wchar_t *message, const FString &fileName)
 {
@@ -466,10 +580,12 @@ static HRESULT CopyFile_Ask(
 
   Int32 writeAskResult;
   CMyComBSTR destPathResult;
+  FILETIME srcMTime;
+  FiTime_To_FILETIME(srcFileInfo.MTime, srcMTime);
   RINOK(state.Callback->AskWrite(
       fs2us(srcPath),
       BoolToInt(false),
-      &srcFileInfo.MTime, &srcFileInfo.Size,
+      &srcMTime, &srcFileInfo.Size,
       fs2us(destPath),
       &destPathResult,
       &writeAskResult))
@@ -488,7 +604,7 @@ static HRESULT CopyFile_Ask(
       state2.StartPos = state.ProgressInfo.StartPos;
 
       RINOK(state2.MyCopyFile(srcPath, destPathNew,
-          state.IsAltStreamsDest ? INVALID_FILE_ATTRIBUTES: srcFileInfo.Attrib))
+          state.IsAltStreamsDest ? INVALID_FILE_ATTRIBUTES: srcFileInfo.GetWinAttrib()))
       
       if (state2.ErrorFileIndex >= 0)
       {
@@ -517,7 +633,7 @@ static HRESULT CopyFile_Ask(
       {
         const DWORD errorCode = GetLastError();
         UString errorMessage = NError::MyFormatMessage(Return_LastError_or_FAIL());
-        if (errorCode == ERROR_INVALID_PARAMETER)
+        if (errorCode == ERROR_INVALID_PARAMETER || errorCode == EFBIG)
         {
           NFind::CFileInfo fi;
           if (fi.Find(srcPath) &&
@@ -576,8 +692,8 @@ static HRESULT CopyFolder(
   {
     RINOK(SendMessageError(state.Callback,
         state.MoveMode ?
-          "Cannot copy folder onto itself" :
-          "Cannot move folder onto itself"
+          "Cannot move folder onto itself" :
+          "Cannot copy folder onto itself"
         , destPath))
     return E_ABORT;
   }

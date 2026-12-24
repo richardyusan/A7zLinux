@@ -34,7 +34,7 @@ static bool Delete_EmptyFolder_And_EmptySubFolders(const FString &path)
     const FString pathPrefix = path + FCHAR_PATH_SEPARATOR;
     CObjectVector<FString> names;
     {
-      NFind::CDirEntry fileInfo;
+      NFind::CFileInfo fileInfo;
       NFind::CEnumerator enumerator;
       enumerator.SetDirPrefix(pathPrefix);
       for (;;)
@@ -58,8 +58,10 @@ static bool Delete_EmptyFolder_And_EmptySubFolders(const FString &path)
       return false;
   }
   // we clear read-only attrib to remove read-only dir
+  #ifdef _WIN32
   if (!SetFileAttrib(path, 0))
     return false;
+  #endif
   return RemoveDir(path);
 }
 

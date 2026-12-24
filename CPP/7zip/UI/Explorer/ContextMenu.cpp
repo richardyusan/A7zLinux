@@ -1186,7 +1186,11 @@ int CZipContextMenu::FindVerb(const UString &verb) const
 
 static UString Get7zFmPath()
 {
+  #ifdef _WIN32
   return fs2us(NWindows::NDLL::GetModuleDirPrefix()) + L"7zFM.exe";
+  #else
+  return fs2us(NWindows::NDLL::GetModuleDirPrefix()) + L"7zFM";
+  #endif
 }
 
 
@@ -1263,6 +1267,14 @@ HRESULT CZipContextMenu::InvokeCommandCommon(const CCommandMapItem &cmi)
     {
       case kOpen:
       {
+        #ifndef _WIN32
+        UStringVector args;
+        args.Add(_fileNames[0]);
+        if (!cmi.ArcType.IsEmpty())
+          args.Add(UString("-t") + cmi.ArcType);
+        CProcess process;
+        process.Create(Get7zFmPath(), args, NULL);
+        #else
         UString params;
         params = GetQuotedString(_fileNames[0]);
         if (!cmi.ArcType.IsEmpty())
@@ -1271,6 +1283,7 @@ HRESULT CZipContextMenu::InvokeCommandCommon(const CCommandMapItem &cmi)
           params += cmi.ArcType;
         }
         MyCreateProcess(Get7zFmPath(), params);
+        #endif
         break;
       }
       case kExtract:

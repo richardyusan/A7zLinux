@@ -2,6 +2,11 @@
 
 #include "StdAfx.h"
 
+#ifndef _WIN32
+#include <stdio.h>
+#include <unistd.h>
+#endif
+
 #include "../../../Windows/ErrorMsg.h"
 #include "../../../Windows/FileDir.h"
 #include "../../../Windows/FileFind.h"
@@ -40,6 +45,8 @@ static const UInt32 kLangIDs[] =
 #endif
 
 
+#ifdef _WIN32
+
 static bool GetSymLink(CFSTR path, CReparseAttr &attr, UString &errorMessage)
 {
   CByteBuffer buf;
@@ -65,6 +72,8 @@ static bool GetSymLink(CFSTR path, CReparseAttr &attr, UString &errorMessage)
   }
   return true;
 }
+
+#endif
 
 
 static const unsigned k_LinkType_Buttons[] =
@@ -102,6 +111,22 @@ bool CLinkDialog::OnInit()
       linkType = IDR_LINK_TYPE_SYM_FILE;
     else
     {
+      #ifndef _WIN32
+      if (fi.IsPosixLink())
+      {
+        CByteBuffer buf;
+        AString s;
+        if (NIO::GetReparseData(us2fs(FilePath), buf))
+          s.SetFrom_CalcLen((const char *)(const Byte *)buf, (unsigned)buf.Size());
+        const UString destPath = fs2us(s);
+        SetItemText(IDT_LINK_PATH_TO_CUR, destPath);
+        _pathFromCombo.SetText(FilePath);
+        _pathToCombo.SetText(destPath);
+        linkType = NFind::DoesDirExist_FollowLink(us2fs(FilePath)) ?
+            IDR_LINK_TYPE_SYM_DIR :
+            IDR_LINK_TYPE_SYM_FILE;
+      }
+      #else
       if (fi.HasReparsePoint())
       {
         CReparseAttr attr;
@@ -158,6 +183,7 @@ bool CLinkDialog::OnInit()
             Set_LinkType_Radio(linkType);
         }
       }
+      #endif
       else
       {
         // no ReparsePoint
@@ -174,6 +200,12 @@ bool CLinkDialog::OnInit()
     if (linkType != 0)
       Set_LinkType_Radio(linkType);
   }
+
+  #ifndef _WIN32
+  // there is only one type of symbolic links in Linux filesystems
+  EnableItem(IDR_LINK_TYPE_JUNCTION, false);
+  EnableItem(IDR_LINK_TYPE_WSL, false);
+  #endif
 
   NormalizeSize();
   return CModalDialog::OnInit();
@@ -278,6 +310,54 @@ void CLinkDialog::OnButton_Link()
       break;
   }
 
+  #ifndef _WIN32
+  {
+    const FString from2 = us2fs(from);
+    int res;
+    if (idb == IDR_LINK_TYPE_HARD)
+      res = link(us2fs(to), from2);
+    else
+    {
+      NFind::CFileInfo info;
+      const bool exists = info.Find(from2);
+      if (exists && !info.IsPosixLink())
+      {
+        SetLastError(EEXIST);
+        ShowLastErrorMessage();
+        return;
+      }
+      if (exists)
+      {
+        if (to.IsEmpty())
+          res = unlink(from2);
+        else
+        {
+          // the old link is replaced only after the new link was created
+          FString temp = from2;
+          temp += ".7ztmp";
+          res = symlink(us2fs(to), temp);
+          if (res == 0)
+          {
+            res = rename(temp, from2);
+            if (res != 0)
+            {
+              const int error = errno;
+              unlink(temp);
+              errno = error;
+            }
+          }
+        }
+      }
+      else
+        res = symlink(us2fs(to), from2);
+    }
+    if (res != 0)
+    {
+      ShowLastErrorMessage();
+      return;
+    }
+  }
+  #else
   NFind::CFileInfo info1, info2;
   const bool finded1 = info1.Find(us2fs(from));
   const bool finded2 = info2.Find(us2fs(to));
@@ -346,6 +426,7 @@ void CLinkDialog::OnButton_Link()
       return;
     }
   }
+  #endif
 
   End(IDOK);
 }

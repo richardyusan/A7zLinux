@@ -50,7 +50,7 @@ extern
 bool g_DisableUserQuestions;
 bool g_DisableUserQuestions;
 
-#ifndef UNDER_CE
+#if defined(_WIN32) && !defined(UNDER_CE)
 
 #if !defined(Z7_WIN32_WINNT_MIN) || Z7_WIN32_WINNT_MIN < 0x0500  // win2000
 #define Z7_USE_DYN_ComCtl32Version
@@ -137,11 +137,15 @@ static void ThrowException_if_Error(HRESULT res)
 static int Main2()
 {
   UStringVector commandStrings;
+  #ifndef _WIN32
+  Qw_GetCommandArgs(commandStrings);
+  #else
   NCommandLineParser::SplitCommandLine(GetCommandLineW(), commandStrings);
 
   #ifndef UNDER_CE
   if (commandStrings.Size() > 0)
     commandStrings.Delete(0);
+  #endif
   #endif
   if (commandStrings.Size() == 0)
   {
@@ -435,7 +439,7 @@ int APIENTRY WinMain(HINSTANCE  hInstance, HINSTANCE /* hPrevInstance */,
 #endif
 
   // OleInitialize is required for ProgressBar in TaskBar.
-  #ifndef UNDER_CE
+  #if defined(_WIN32) && !defined(UNDER_CE)
   OleInitialize(NULL);
   #endif
 

@@ -633,8 +633,15 @@ struct CArchiveExtractCallback_Closer
 
 bool CensorNode_CheckPath(const NWildcard::CCensorNode &node, const CReadArcItem &item);
 
+#ifdef Z7_QT_GUI
+// there are no alternate streams and Zone.Identifier in Linux
+inline bool Is_ZoneId_StreamName(const wchar_t *) { return false; }
+inline void ReadZoneFile_Of_BaseFile(CFSTR, CByteBuffer &) {}
+inline bool WriteZoneFile_To_BaseFile(CFSTR, const CByteBuffer &) { return true; }
+#else
 bool Is_ZoneId_StreamName(const wchar_t *s);
 void ReadZoneFile_Of_BaseFile(CFSTR fileName, CByteBuffer &buf);
 bool WriteZoneFile_To_BaseFile(CFSTR fileName, const CByteBuffer &buf);
+#endif
 
 #endif

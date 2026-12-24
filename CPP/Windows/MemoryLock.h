@@ -8,7 +8,11 @@
 namespace NWindows {
 namespace NSecurity {
 
-#ifndef UNDER_CE
+#if !defined(_WIN32)
+inline void EnablePrivilege_SymLink() {}
+inline bool EnablePrivilege_LockMemory(bool = true) { return false; }
+inline unsigned Get_LargePages_RiskLevel() { return 1; }
+#elif !defined(UNDER_CE)
 
 bool EnablePrivilege(LPCTSTR privilegeName, bool enable = true);
 

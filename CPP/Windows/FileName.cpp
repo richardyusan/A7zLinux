@@ -143,8 +143,10 @@ static const char * const kSuperUncPrefix =
 
 static const unsigned kDrivePrefixSize = 3; /* c:\ */
 
+#ifndef Z7_QT_GUI
 bool IsSuperPath(const wchar_t *s) throw();
 bool IsSuperPath(const wchar_t *s) throw() { return IS_SUPER_PREFIX(s); }
+#endif
 // bool IsSuperUncPath(const wchar_t *s) throw() { return (IS_SUPER_PREFIX(s) && IS_UNC_WITH_SLASH(s + kSuperPathPrefixSize)); }
 
 #if defined(_WIN32) && !defined(UNDER_CE)

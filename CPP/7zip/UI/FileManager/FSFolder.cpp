@@ -2,6 +2,16 @@
 
 #include "StdAfx.h"
 
+#ifndef _WIN32
+
+#include <sys/inotify.h>
+#include <sys/syscall.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+
+#else
+
 #ifdef __MINGW32_VERSION
 // #if !defined(_MSC_VER) && (__GNUC__) && (__GNUC__ < 10)
 // for old mingw
@@ -23,6 +33,8 @@ typedef struct _IO_STATUS_BLOCK {
 #endif
 #endif
 
+#endif // _WIN32
+
 #include "../../../Common/ComTry.h"
 #include "../../../Common/Defs.h"
 #include "../../../Common/StringConvert.h"
@@ -39,12 +51,13 @@ typedef struct _IO_STATUS_BLOCK {
 #include "FSDrives.h"
 #include "FSFolder.h"
 
-#ifndef UNDER_CE
+#if defined(_WIN32) && !defined(UNDER_CE)
 #include "NetFolder.h"
 #endif
 
 #include "SysIconUtils.h"
 
+#ifdef _WIN32
 EXTERN_C_BEGIN
 
 #if defined(_WIN32_WINNT) && (_WIN32_WINNT >= 0x0500) && !defined(_M_IA64)
@@ -75,6 +88,7 @@ WINBASEAPI DWORD WINAPI GetCompressedFileSizeW(LPCWSTR lpFileName, LPDWORD lpFil
 EXTERN_C_END
 #endif
 #endif
+#endif // _WIN32
 
 using namespace NWindows;
 using namespace NFile;
@@ -114,6 +128,43 @@ static const Byte kProps[] =
   kpidPrefix
 };
 
+#ifdef _WIN32
+
+bool MyMoveFile_NoReplace(CFSTR oldFile, CFSTR newFile)
+{
+  return MyMoveFile(oldFile, newFile);
+}
+
+#else
+
+// rename() in Linux replaces existing file without warning
+bool MyMoveFile_NoReplace(CFSTR oldFile, CFSTR newFile)
+{
+ #ifdef SYS_renameat2
+  if (syscall(SYS_renameat2, AT_FDCWD, oldFile, AT_FDCWD, newFile, 1u /* RENAME_NOREPLACE */) == 0)
+    return true;
+  if (errno != EINVAL && errno != ENOSYS)
+    return false;
+ #endif
+  // some file systems don't support RENAME_NOREPLACE
+  struct stat st, st2;
+  if (lstat(newFile, &st) == 0)
+    if (lstat(oldFile, &st2) != 0 || st.st_ino != st2.st_ino || st.st_dev != st2.st_dev)
+    {
+      errno = EEXIST;
+      return false;
+    }
+  return rename(oldFile, newFile) == 0;
+}
+
+CFSFolder::~CFSFolder()
+{
+  if (_notify >= 0)
+    ::close(_notify);
+}
+
+#endif
+
 HRESULT CFSFolder::Init(const FString &path /* , IFolderFolder *parentFolder */)
 {
   // _parentFolder = parentFolder;
@@ -145,6 +196,14 @@ HRESULT CFSFolder::Init(const FString &path /* , IFolderFolder *parentFolder */)
       return lastError;
   }
 
+  #else
+  {
+    // we check that we can read that folder
+    DIR *dir = opendir(_path);
+    if (!dir)
+      return GetLastError_noZero_HRESULT();
+    closedir(dir);
+  }
   #endif
   
   return S_OK;
@@ -161,7 +220,7 @@ HRESULT CFsFolderStat::Enumerate()
   const unsigned len = Path.Len();
   CEnumerator enumerator;
   enumerator.SetDirPrefix(Path);
-  CDirEntry fi;
+  CFileInfo fi;
   while (enumerator.Next(fi))
   {
     if (fi.IsDir())
@@ -185,6 +244,16 @@ HRESULT CFsFolderStat::Enumerate()
 bool MyGetCompressedFileSizeW(CFSTR path, UInt64 &size);
 bool MyGetCompressedFileSizeW(CFSTR path, UInt64 &size)
 {
+  #ifndef _WIN32
+
+  struct stat st;
+  if (lstat(path, &st) != 0)
+    return false;
+  size = (UInt64)st.st_blocks * 512;
+  return true;
+
+  #else
+
   DWORD highPart;
   DWORD lowPart = INVALID_FILE_SIZE;
   IF_USE_MAIN_PATH
@@ -212,6 +281,8 @@ bool MyGetCompressedFileSizeW(CFSTR path, UInt64 &size)
   }
   #endif
   return false;
+
+  #endif // _WIN32
 }
 
 #endif
@@ -230,6 +301,17 @@ HRESULT CFSFolder::LoadSubItems(int dirItem, const FString &relPrefix)
     
     while (enumerator.Next(fi))
     {
+      #ifndef _WIN32
+      fi.IsLinkToDir = false;
+      if (fi.IsPosixLink())
+      {
+        // we show link to folder as folder
+        struct stat st;
+        if (stat(_path + relPrefix + fi.Name, &st) == 0 && S_ISDIR(st.st_mode))
+          fi.IsLinkToDir = true;
+      }
+      #endif
+
       if (fi.IsDir())
       {
         fi.Size = 0;
@@ -262,6 +344,7 @@ HRESULT CFSFolder::LoadSubItems(int dirItem, const FString &relPrefix)
       fi.PackSize = fi.Size;
      
      #ifdef FS_SHOW_LINKS_INFO
+      #ifdef _WIN32
       if (fi.HasReparsePoint())
       {
         fi.FileInfo_WasRequested = true;
@@ -271,6 +354,10 @@ HRESULT CFSFolder::LoadSubItems(int dirItem, const FString &relPrefix)
         fi.FileIndex = (((UInt64)info.nFileIndexHigh) << 32) + info.nFileIndexLow;
         fi.FileInfo_Defined = true;
       }
+      #else
+      if (fi.IsPosixLink())
+        NIO::GetReparseData(_path + relPrefix + fi.Name, fi.Reparse);
+      #endif
      #endif
 
      #endif // UNDER_CE
@@ -370,6 +457,16 @@ bool CFSFolder::SaveComments()
     utf.Insert(0, "\xEF\xBB\xBF" "\r\n");
 
   FString path = _path + kDescriptionFileName;
+  #ifndef _WIN32
+
+  NIO::COutFile file;
+  if (!file.Create_ALWAYS(path))
+    return false;
+  if (!file.WriteFull(utf, utf.Len()))
+    return false;
+
+  #else
+
   // We must set same attrib. COutFile::CreateAlways can fail, if file has another attrib.
   DWORD attrib = FILE_ATTRIBUTE_NORMAL;
   {
@@ -382,6 +479,9 @@ bool CFSFolder::SaveComments()
     return false;
   UInt32 processed;
   file.Write(utf, utf.Len(), processed);
+
+  #endif
+
   _commentsAreLoaded = false;
   return true;
 }
@@ -453,6 +553,35 @@ Z7_COM7F_IMF2(UInt64, CFSFolder::GetItemSize(UInt32 index))
 bool CFSFolder::ReadFileInfo(CDirItem &di)
 {
   di.FileInfo_WasRequested = true;
+
+  #ifndef _WIN32
+
+  struct statx st;
+  if (statx(AT_FDCWD, _path + GetRelPath(di), AT_SYMLINK_NOFOLLOW,
+      STATX_NLINK | STATX_INO | STATX_CTIME | STATX_BTIME, &st) != 0)
+    return false;
+  di.NumLinks = st.stx_nlink;
+  di.FileIndex = st.stx_ino;
+  if (st.stx_mask & STATX_BTIME)
+  {
+    di.BirthTime.tv_sec = st.stx_btime.tv_sec;
+    di.BirthTime.tv_nsec = (long)st.stx_btime.tv_nsec;
+    di.BirthTime_Defined = true;
+  }
+  di.FileInfo_Defined = true;
+  return true;
+}
+
+void CFSFolder::ReadChangeTime(CDirItem &di)
+{
+  di.ChangeTime_WasRequested = true;
+  // CTime in Linux is time of last status change
+  FiTime_To_FILETIME(di.CTime, di.ChangeTime);
+  di.ChangeTime_Defined = true;
+}
+
+  #else
+
   BY_HANDLE_FILE_INFORMATION info;
   memset(&info, 0, sizeof(info)); // for vc6-O2
   if (!NIO::CFileBase::GetFileInformation(_path + GetRelPath(di), &info))
@@ -508,6 +637,8 @@ void CFSFolder::ReadChangeTime(CDirItem &di)
   di.ChangeTime_Defined = true;
 }
 
+#endif // _WIN32
+
 #endif // FS_SHOW_LINKS_INFO
 
 
@@ -551,10 +682,10 @@ Z7_COM7F_IMF(CFSFolder::GetProperty(UInt32 index, PROPID propID, PROPVARIANT *va
   CDirItem &fi = Files[index];
   switch (propID)
   {
-    case kpidIsDir: prop = fi.IsDir(); break;
+    case kpidIsDir: prop = fi.IsDirForUser(); break;
     case kpidIsAltStream: prop = false; break;
     case kpidName: prop = fs2us(fi.Name); break;
-    case kpidSize: if (!fi.IsDir() || fi.FolderStat_Defined) prop = fi.Size; break;
+    case kpidSize: if (!fi.IsDirForUser() || fi.FolderStat_Defined) prop = fi.Size; break;
     case kpidPackSize:
       #ifdef UNDER_CE
       prop = fi.Size;
@@ -602,10 +733,19 @@ Z7_COM7F_IMF(CFSFolder::GetProperty(UInt32 index, PROPID propID, PROPVARIANT *va
       
     #endif
 
-    case kpidAttrib: prop = (UInt32)fi.Attrib; break;
-    case kpidCTime: prop = fi.CTime; break;
-    case kpidATime: prop = fi.ATime; break;
-    case kpidMTime: prop = fi.MTime; break;
+    case kpidAttrib: prop = (UInt32)fi.GetAttribForUser(); break;
+    case kpidCTime:
+      #ifdef _WIN32
+      prop = fi.CTime;
+      #else
+      if (!fi.FileInfo_WasRequested)
+        ReadFileInfo(fi);
+      if (fi.BirthTime_Defined)
+        PropVariant_SetFrom_FiTime(prop, fi.BirthTime);
+      #endif
+      break;
+    case kpidATime: PropVariant_SetFrom_FiTime(prop, fi.ATime); break;
+    case kpidMTime: PropVariant_SetFrom_FiTime(prop, fi.MTime); break;
     case kpidComment:
     {
       if (!_commentsAreLoaded)
@@ -722,14 +862,22 @@ Z7_COM7F_IMF2(Int32, CFSFolder::CompareItems(UInt32 index1, UInt32 index2, PROPI
       return MyCompare(
           /* ss1 ? ss1->Size : */ fi1.Size,
           /* ss2 ? ss2->Size : */ fi2.Size);
-    case kpidAttrib: return MyCompare(fi1.Attrib, fi2.Attrib);
-    case kpidCTime: return CompareFileTime(&fi1.CTime, &fi2.CTime);
+    case kpidAttrib: return MyCompare(fi1.GetAttribForUser(), fi2.GetAttribForUser());
+    case kpidCTime:
+      #ifdef _WIN32
+      return CompareFileTime(&fi1.CTime, &fi2.CTime);
+      #else
+      if (!fi1.FileInfo_WasRequested) ReadFileInfo(fi1);
+      if (!fi2.FileInfo_WasRequested) ReadFileInfo(fi2);
+      return CompareFileTime(&fi1.BirthTime, &fi2.BirthTime);
+    case kpidChangeTime: return CompareFileTime(&fi1.CTime, &fi2.CTime);
+      #endif
     case kpidATime: return CompareFileTime(&fi1.ATime, &fi2.ATime);
     case kpidMTime: return CompareFileTime(&fi1.MTime, &fi2.MTime);
     case kpidIsDir:
     {
-      const bool isDir1 = /* ss1 ? false : */ fi1.IsDir();
-      const bool isDir2 = /* ss2 ? false : */ fi2.IsDir();
+      const bool isDir1 = /* ss1 ? false : */ fi1.IsDirForUser();
+      const bool isDir2 = /* ss2 ? false : */ fi2.IsDirForUser();
       if (isDir1 == isDir2)
         return 0;
       return isDir1 ? -1 : 1;
@@ -853,7 +1001,7 @@ Z7_COM7F_IMF(CFSFolder::BindToFolder(UInt32 index, IFolderFolder **resultFolder)
 {
   *resultFolder = NULL;
   const CDirItem &fi = Files[index];
-  if (!fi.IsDir())
+  if (!fi.IsDirForUser())
     return E_INVALIDARG;
   return BindToFolderSpec(GetRelPath(fi), resultFolder);
 }
@@ -879,7 +1027,11 @@ Z7_COM7F_IMF(CFSFolder::BindToParentFolder(IFolderFolder **resultFolder))
   
   #ifndef UNDER_CE
 
+  #ifdef _WIN32
   if (IsDriveRootPath_SuperAllowed(_path))
+  #else
+  if (_path == FSTRING_PATH_SEPARATOR)
+  #endif
   {
     CFSDrives *drivesFolderSpec = new CFSDrives;
     CMyComPtr<IFolderFolder> drivesFolder = drivesFolderSpec;
@@ -895,7 +1047,9 @@ Z7_COM7F_IMF(CFSFolder::BindToParentFolder(IFolderFolder **resultFolder))
   pos = parentPath.ReverseFind_PathSepar();
   parentPath.DeleteFrom((unsigned)(pos + 1));
 
+  #ifdef _WIN32
   if (NName::IsDrivePath_SuperAllowed(parentPath))
+  #endif
   {
     CFSFolder *parentFolderSpec = new CFSFolder;
     CMyComPtr<IFolderFolder> parentFolder = parentFolderSpec;
@@ -968,6 +1122,26 @@ Z7_COM7F_IMF(CFSFolder::WasChanged(Int32 *wasChanged))
     wasChangedMain = true;
   }
 
+  #else
+  if (_notify < 0)
+  {
+    if (_notify == -1)
+    {
+      _notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+      if (_notify >= 0)
+        inotify_add_watch(_notify, _path,
+            IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
+            IN_ATTRIB | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF);
+      else
+        _notify = -2; // the limit of the system was reached
+    }
+  }
+  else
+  {
+    char buf[1 << 12];
+    while (read(_notify, buf, sizeof(buf)) > 0)
+      wasChangedMain = true;
+  }
   #endif
 
   *wasChanged = BoolToInt(wasChangedMain);
@@ -1070,7 +1244,7 @@ Z7_COM7F_IMF(CFSFolder::Rename(UInt32 index, const wchar_t *newName, IProgress *
   FString fullPrefix = _path;
   if (fi.Parent >= 0)
     fullPrefix += Folders[fi.Parent];
-  if (!MyMoveFile(fullPrefix + fi.Name, fullPrefix + us2fs(newName)))
+  if (!MyMoveFile_NoReplace(fullPrefix + fi.Name, fullPrefix + us2fs(newName)))
     return GetLastError_noZero_HRESULT();
   return S_OK;
 }
@@ -1159,7 +1333,7 @@ Z7_COM7F_IMF(CFSFolder::GetSystemIconIndex(UInt32 index, Int32 *iconIndex))
     return E_INVALIDARG;
   const CDirItem &fi = Files[index];
   return Shell_GetFileInfo_SysIconIndex_for_Path_return_HRESULT(
-      _path + GetRelPath(fi), fi.Attrib, iconIndex);
+      _path + GetRelPath(fi), fi.GetAttribForUser(), iconIndex);
 }
 
 Z7_COM7F_IMF(CFSFolder::SetFlatMode(Int32 flatMode))

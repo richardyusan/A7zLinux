@@ -49,7 +49,30 @@ struct CDirItem: public NWindows::NFile::NFind::CFileInfo
   
   UInt64 NumFolders;
   UInt64 NumFiles;
+
+  #ifdef _WIN32
+  bool IsDirForUser() const { return IsDir(); }
+  DWORD GetAttribForUser() const { return Attrib; }
+  #else
+  bool IsLinkToDir;
+  bool BirthTime_Defined;
+  CFiTime BirthTime;
+  CDirItem(): IsLinkToDir(false), BirthTime_Defined(false) { FiTime_Clear(BirthTime); }
+  // the link to folder is not real folder for delete and copy operations
+  bool IsDirForUser() const { return IsLinkToDir || IsDir(); }
+  DWORD GetAttribForUser() const
+  {
+    DWORD a = GetWinAttrib();
+    if (IsLinkToDir)
+      a |= FILE_ATTRIBUTE_DIRECTORY;
+    if (IsPosixLink())
+      a |= FILE_ATTRIBUTE_REPARSE_POINT;
+    return a;
+  }
+  #endif
 };
+
+bool MyMoveFile_NoReplace(CFSTR oldFile, CFSTR newFile);
 
 /*
 struct CAltStream
@@ -139,6 +162,8 @@ class CFSFolder Z7_final:
 
   #ifdef _WIN32
   NWindows::NFile::NFind::CFindChangeNotification _findChangeNotification;
+  #else
+  int _notify; // inotify: (-1) : not created, (-2) : not supported
   #endif
 
   // HRESULT GetItemFullSize(unsigned index, UInt64 &size, IProgress *progress);
@@ -164,7 +189,13 @@ public:
     _flatMode(false),
     _commentsAreLoaded(false)
     // , _scanAltStreams(false)
+    #ifndef _WIN32
+    , _notify(-1)
+    #endif
     {}
+  #ifndef _WIN32
+  ~CFSFolder();
+  #endif
 
   void GetFullPath(const CDirItem &item, FString &path) const
   {

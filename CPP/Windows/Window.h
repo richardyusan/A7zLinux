@@ -274,14 +274,14 @@ public:
   
   LONG_PTR SetLongPtr(int index, LONG_PTR newLongPtr)
     { return ::SetWindowLongPtr(_window, index,
-          #ifndef _WIN64
+          #if defined(_WIN32) && !defined(_WIN64)
           (LONG)
           #endif
           newLongPtr); }
   #ifndef _UNICODE
   LONG_PTR SetLongPtrW(int index, LONG_PTR newLongPtr)
     { return ::SetWindowLongPtrW(_window, index,
-          #ifndef _WIN64
+          #if defined(_WIN32) && !defined(_WIN64)
           (LONG)
           #endif
           newLongPtr); }

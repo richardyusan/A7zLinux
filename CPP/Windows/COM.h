@@ -8,7 +8,16 @@
 namespace NWindows {
 namespace NCOM {
 
-#ifdef _WIN32
+#ifndef _WIN32
+
+class CComInitializer
+{
+public:
+  CComInitializer() {}
+  ~CComInitializer() {}
+};
+
+#else
   
 class CComInitializer
 {

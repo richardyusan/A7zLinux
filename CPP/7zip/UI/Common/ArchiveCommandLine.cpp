@@ -244,7 +244,7 @@ namespace NRecursedPostCharIndex {
 
 // static const char
 #define kImmediateNameID '!'
-#ifdef _WIN32
+#if defined(_WIN32) || defined(Z7_QT_GUI)
 #define kMapNameID '#'
 #endif
 #define kFileListID '@'
@@ -702,6 +702,46 @@ static const char *ParseMapWithPaths(
   return NULL;
 }
 
+#elif defined(Z7_QT_GUI)
+
+/* 7zFM sends big lists of names to 7zG in temporary file:
+     #path
+   The file contains the names separated by zero character.
+   We delete that file after reading. */
+
+static const char *ParseMapWithPaths(
+    NWildcard::CCensor &censor,
+    const UString &s,
+    const CNameOption &nop)
+{
+  const FString path = us2fs(s);
+  AString data;
+  {
+    NIO::CInFile file;
+    UInt64 size;
+    if (!file.Open(path) || !file.GetLength(size))
+      return "Cannot open file with list of names";
+    if (size >= ((UInt32)1 << 31))
+      return "Unsupported Map data size";
+    size_t processed;
+    const bool res = file.ReadFull(data.GetBuf((unsigned)size), (size_t)size, processed);
+    if (!res || processed != size)
+      return "Cannot read file with list of names";
+    // names are separated with zeros. So we don't use ReleaseBuf_CalcLen() here
+    const char *p = data;
+    const char * const end = p + (size_t)size;
+    while (p < end)
+    {
+      const FString name (p);
+      AddNameToCensor(censor, nop, fs2us(name));
+      p += name.Len() + 1;
+    }
+    data.ReleaseBuf_SetEnd(0);
+  }
+  NDir::DeleteFileAlways(path);
+  return NULL;
+}
+
 #endif
 
 static void AddSwitchWildcardsToCensor(
@@ -830,7 +870,7 @@ static void AddSwitchWildcardsToCensor(
       AddNameToCensor(censor, nop2, tail);
     else if (c == kFileListID)
       AddToCensorFromListFile(NULL, censor, nop2, tail, codePage);
-    #ifdef _WIN32
+    #ifdef kMapNameID
     else if (c == kMapNameID)
     {
       errorMessage = ParseMapWithPaths(censor, tail, nop2);
@@ -1872,7 +1912,7 @@ void CArcCmdLineParser::Parse2(CArcCmdLineOptions &options)
 
 
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(Z7_QT_GUI)
 
 static AString g_ModuleDirPrefix;
 

@@ -70,7 +70,14 @@ typedef struct { LONGLONG QuadPart; } LARGE_INTEGER;
 typedef struct { ULONGLONG QuadPart; } ULARGE_INTEGER;
 
 typedef const CHAR *LPCSTR;
+#ifdef Z7_QT_GUI
+typedef wchar_t TCHAR;
+#undef TEXT
+#define Z7_QT_TEXT2(quote) L##quote
+#define TEXT(quote) Z7_QT_TEXT2(quote)
+#else
 typedef CHAR TCHAR;
+#endif
 typedef const TCHAR *LPCTSTR;
 typedef wchar_t WCHAR;
 typedef WCHAR OLECHAR;
@@ -319,6 +326,10 @@ DWORD GetTickCount();
 #define OPEN_ALWAYS         4
 #define TRUNCATE_EXISTING   5
 */
+
+#ifdef Z7_QT_GUI
+#include "../Qt/QtWin32.h"
+#endif
 
 #endif // _WIN32
 

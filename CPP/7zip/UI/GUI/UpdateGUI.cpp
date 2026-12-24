@@ -28,8 +28,13 @@ using namespace NWindows;
 using namespace NFile;
 using namespace NDir;
 
+#ifdef _WIN32
 static const char * const kDefaultSfxModule = "7z.sfx";
 static const char * const kSFXExtension = "exe";
+#else
+static const char * const kDefaultSfxModule = "7zCon.sfx";
+static const char * const kSFXExtension = "run";
+#endif
 
 extern void AddMessageToString(UString &dest, const UString &src);
 

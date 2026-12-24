@@ -92,12 +92,22 @@ public:
     _preAllocSize = 0;
     if (File.SetLength(preAllocSize))
       _preAllocSize = preAllocSize;
+    #ifdef _WIN32
     File.SeekToBegin();
+    #else
+    File.seekToBegin();
+    #endif
   }
 
   bool Write(const void *data, UInt32 size, UInt32 &processedSize) throw()
   {
+    #ifdef _WIN32
     bool res = File.Write(data, size, processedSize);
+    #else
+    size_t processed = 0;
+    const bool res = (File.write_full(data, size, processed) != -1);
+    processedSize = (UInt32)processed;
+    #endif
     Written += processedSize;
     return res;
   }
@@ -122,6 +132,18 @@ public:
 
 
 static const UInt32 kBufSize = (1 << 20);
+
+static bool File_Read(NIO::CInFile &file, void *data, UInt32 size, UInt32 &processedSize)
+{
+  #ifdef _WIN32
+  return file.Read(data, size, processedSize);
+  #else
+  size_t processed = 0;
+  const bool res = file.ReadFull(data, size, processed);
+  processedSize = (UInt32)processed;
+  return res;
+  #endif
+}
 
 HRESULT CThreadSplit::ProcessVirt()
 {
@@ -159,7 +181,7 @@ HRESULT CThreadSplit::ProcessVirt()
     }
     {
       UInt32 processedSize = 0;
-      if (!inFile.Read(buffer, needSize, processedSize))
+      if (!File_Read(inFile, buffer, needSize, processedSize))
         return GetLastError_noZero_HRESULT();
       if (processedSize == 0)
         break;
@@ -398,7 +420,7 @@ HRESULT CThreadCombine::ProcessVirt()
     for (;;)
     {
       UInt32 processedSize;
-      if (!inFile.Read(buffer, kBufSize, processedSize))
+      if (!File_Read(inFile, buffer, kBufSize, processedSize))
       {
         const HRESULT res = GetLastError_noZero_HRESULT();
         AddErrorPath(nextName);
@@ -407,7 +429,12 @@ HRESULT CThreadCombine::ProcessVirt()
       if (processedSize == 0)
         break;
       const UInt32 needSize = processedSize;
-      if (!outFile.Write(buffer, needSize, processedSize))
+      #ifdef _WIN32
+      const bool writeRes = outFile.Write(buffer, needSize, processedSize);
+      #else
+      const bool writeRes = outFile.WriteFull(buffer, needSize);
+      #endif
+      if (!writeRes)
       {
         const HRESULT res = GetLastError_noZero_HRESULT();
         AddErrorPath(OutputPath);

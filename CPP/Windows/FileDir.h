@@ -129,7 +129,7 @@ public:
 };
 
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(Z7_QT_GUI)
 class CTempDir  MY_UNCOPYABLE
 {
   bool _mustBeDeleted;

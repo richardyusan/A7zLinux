@@ -297,8 +297,13 @@ HRESULT CThreadCrc::ProcessVirt()
       UInt64 progress_Prev = 0;
       for (;;)
       {
+        #ifdef _WIN32
         UInt32 size;
         if (!inFile.Read(buf, kBufSize, size))
+        #else
+        size_t size;
+        if (!inFile.ReadFull(buf, kBufSize, size))
+        #endif
         {
           error = GetNormalizedError();
           AddErrorMessage(error, path);
@@ -309,7 +314,7 @@ HRESULT CThreadCrc::ProcessVirt()
         }
         if (size == 0)
           break;
-        Hash.Update(buf, size);
+        Hash.Update(buf, (UInt32)size);
         if (Hash.CurSize - progress_Prev >= ((UInt32)1 << 21))
         {
           RINOK(sync.Set_NumBytesCur(errorsFilesSize + Hash.FilesSize + Hash.CurSize))

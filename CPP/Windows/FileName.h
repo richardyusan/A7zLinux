@@ -23,12 +23,28 @@ void NormalizeDirSeparators(FString &s);
 
 bool IsDrivePath(const wchar_t *s) throw();  // first 3 chars are drive chars like "a:\\"
 
+#ifndef Z7_QT_GUI
 bool IsAltPathPrefix(CFSTR s) throw(); /* name: */
+#endif
 
 extern const char * const kSuperPathPrefix; /* \\?\ */
 const unsigned kDevicePathPrefixSize = 4;
 const unsigned kSuperPathPrefixSize = 4;
 const unsigned kSuperUncPathPrefixSize = kSuperPathPrefixSize + 4;
+
+#ifdef Z7_QT_GUI
+// there are no Windows device paths, drives and alternate streams in Linux:
+inline bool IsDevicePath(CFSTR) { return false; }
+inline bool IsSuperPath(CFSTR) { return false; }
+inline bool IsSuperPath(const wchar_t *) { return false; }
+inline bool IsSuperOrDevicePath(CFSTR) { return false; }
+inline bool IsSuperOrDevicePath(const wchar_t *) { return false; }
+inline bool IsDrivePath_SuperAllowed(CFSTR) { return false; }
+inline bool IsDriveRootPath_SuperAllowed(CFSTR) { return false; }
+inline bool IsAltPathPrefix(CFSTR) { return false; }
+inline bool IsAltStreamPrefixWithColon(const UString &) { return false; }
+inline bool If_IsSuperPath_RemoveSuperPrefix(UString &) { return false; }
+#endif
 
 #if defined(_WIN32) && !defined(UNDER_CE)
 

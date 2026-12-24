@@ -54,6 +54,9 @@ inline bool FILETIME_IsZero(const FILETIME &ft)
   int Compare_FiTime(const CFiTime *a1, const CFiTime *a2);
   bool FILETIME_To_timespec(const FILETIME &ft, CFiTime &ts);
   void FiTime_To_FILETIME(const CFiTime &ts, FILETIME &ft);
+ #ifdef Z7_QT_GUI
+  inline void FILETIME_To_FiTime(const FILETIME &ft, CFiTime &ts) { FILETIME_To_timespec(ft, ts); }
+ #endif
   void FiTime_To_FILETIME_ns100(const CFiTime &ts, FILETIME &ft, unsigned &ns100);
   inline void FiTime_Clear(CFiTime &ft)
   {
@@ -115,6 +118,12 @@ void GetCurUtcFileTime(FILETIME &ft) throw();
 #endif
 
 }}
+
+#ifdef Z7_QT_GUI
+// GUI code works with CFiTime values from CFileInfo as if they were FILETIME values
+inline bool FILETIME_IsZero(const CFiTime &ft) { return ft.tv_sec == 0 && ft.tv_nsec == 0; }
+inline int CompareFileTime(const CFiTime *a1, const CFiTime *a2) { return Compare_FiTime(a1, a2); }
+#endif
 
 inline void PropVariant_SetFrom_UnixTime(NWindows::NCOM::CPropVariant &prop, UInt32 unixTime)
 {

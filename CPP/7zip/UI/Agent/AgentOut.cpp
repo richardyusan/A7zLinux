@@ -295,7 +295,9 @@ Z7_COM7F_IMF(CAgent::DoOperation(
         CDirItem &item = dirItems.Items[i];
         if (item.IsDir())
           return E_NOTIMPL;
+        #ifdef _WIN32
         item.IsAltStream = true;
+        #endif
       }
     }
   }
@@ -566,7 +568,7 @@ HRESULT CAgent::CreateFolder(ISequentialOutStream *outArchiveStream,
 
   CDirItem di;
 
-  di.Attrib = FILE_ATTRIBUTE_DIRECTORY;
+  di.SetAsDir();
   di.Size = 0;
   if (_proxy2)
     di.Name = _proxy2->GetDirPath_as_Prefix(_agentFolder->_proxyDirIndex /* , isAltStreamFolder */);
@@ -574,8 +576,8 @@ HRESULT CAgent::CreateFolder(ISequentialOutStream *outArchiveStream,
     di.Name = _proxy->GetDirPath_as_Prefix(_agentFolder->_proxyDirIndex);
   di.Name += folderName;
 
-  FILETIME ft;
-  NTime::GetCurUtcFileTime(ft);
+  CFiTime ft;
+  NTime::GetCurUtc_FiTime(ft);
   di.CTime = di.ATime = di.MTime = ft;
 
   dirItems.Items.Add(di);

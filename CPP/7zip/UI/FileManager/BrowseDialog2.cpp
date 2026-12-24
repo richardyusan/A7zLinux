@@ -787,7 +787,7 @@ static void PrintProps_Attrib(UString &s, const CFileInfo &fi)
 {
   PrintPropsPrefix(s, IDS_PROP_ATTRIBUTES);
   char props[64];
-  ConvertWinAttribToString(props, fi.Attrib);
+  ConvertWinAttribToString(props, fi.GetWinAttrib());
   s += props;
 #if 0
   if (fi.HasReparsePoint())
@@ -985,6 +985,8 @@ void CBrowseDialog2::OnHelp()
 #endif
 
 
+#ifdef _WIN32
+
 HRESULT ShellFolder_ParseDisplayName(IShellFolder *shellFolder,
     HWND hwnd, const UString &path, LPITEMIDLIST *ppidl);
 
@@ -1107,6 +1109,22 @@ Z7_DIAGNOSTIC_IGNORE_CAST_FUNCTION
   return S_OK;
 }
 
+#else
+
+// it uses default application of the desktop
+HRESULT StartApplication(const UString &dir, const UString &path, HWND window, CProcess &process);
+HRESULT StartApplication(const UString &dir, const UString &path, HWND window, CProcess &process)
+{
+  if (process.CreateForDocument(path, dir))
+    return S_OK;
+  ::MessageBoxW(window,
+      L"There is no application associated with the given file name extension.\n" + path,
+      L"7-Zip", MB_OK | MB_ICONSTOP);
+  return E_FAIL;
+}
+
+#endif
+
 void StartApplicationDontWait(const UString &dir, const UString &path, HWND window);
 void StartApplicationDontWait(const UString &dir, const UString &path, HWND window)
 {
@@ -1115,6 +1133,7 @@ void StartApplicationDontWait(const UString &dir, const UString &path, HWND wind
 }
 
 
+#ifdef _WIN32
 static UString GetQuotedString2(const UString &s)
 {
   UString s2 ('\"');
@@ -1122,6 +1141,7 @@ static UString GetQuotedString2(const UString &s)
   s2.Add_Char('\"');
   return s2;
 }
+#endif
 
 
 bool CBrowseDialog2::OnContextMenu(HANDLE windowHandle, int xPos, int yPos)
@@ -1288,11 +1308,21 @@ bool CBrowseDialog2::OnContextMenu(HANDLE windowHandle, int xPos, int yPos)
     if (menuResult == k_CmdId_Open_7zip)
     {
       UString imageName = fs2us(NWindows::NDLL::GetModuleDirPrefix());
-      imageName += "7zFM.exe";
+      imageName += "7zFM"
+        #ifdef _WIN32
+        ".exe"
+        #endif
+        ;
       WRes wres;
       {
         CProcess process;
+        #ifdef _WIN32
         wres = process.Create(imageName, GetQuotedString2(fullPath), NULL); // curDir
+        #else
+        UStringVector params;
+        params.Add(fullPath);
+        wres = process.Create(imageName, params, NULL);
+        #endif
       }
       if (wres != 0)
       {
@@ -1506,7 +1536,7 @@ HRESULT CBrowseDialog2::Reload(const UString &pathPrefix, const UStringVector &s
     FOR_VECTOR (i, drives)
     {
       const FString &d = drives[i];
-      if (d.Len() < 2 || d.Back() != '\\')
+      if (d.Len() < 2 || d.Back() != FCHAR_PATH_SEPARATOR)
         return E_FAIL;
       CBrowseItem item;
       item.Construct();
@@ -1684,7 +1714,7 @@ HRESULT CBrowseDialog2::Reload(const UString &pathPrefix, const UStringVector &s
     }
     else
     #endif
-      item.iImage = _extToIconMap.GetIconIndex(fi.Attrib, fullPath);
+      item.iImage = _extToIconMap.GetIconIndex(fi.GetWinAttrib(), fullPath);
     if (item.iImage < 0)
         item.iImage = 0;
     _list.InsertItem(&item);

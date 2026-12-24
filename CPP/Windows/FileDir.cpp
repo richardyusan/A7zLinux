@@ -981,6 +981,11 @@ bool CTempFile::Remove()
 bool CTempFile::MoveTo(CFSTR name, bool deleteDestBefore,
     ICopyFileProgress *progress)
 {
+  #ifndef _WIN32
+  // new version of file must have same access rights
+  struct stat st;
+  const bool needMode = deleteDestBefore && stat(name, &st) == 0 && S_ISREG(st.st_mode);
+  #endif
   if (deleteDestBefore)
   {
     if (NFind::DoesFileExist_Raw(name))
@@ -992,7 +997,15 @@ bool CTempFile::MoveTo(CFSTR name, bool deleteDestBefore,
   }
   DisableDeleting();
   // if (!progress) return MyMoveFile(_path, name);
+  #ifndef _WIN32
+  if (!MyMoveFile_with_Progress(_path, name, progress))
+    return false;
+  if (needMode)
+    chmod(name, st.st_mode & 0777);
+  return true;
+  #else
   return MyMoveFile_with_Progress(_path, name, progress);
+  #endif
   /*
   if (attrib != INVALID_FILE_ATTRIBUTES && (attrib & FILE_ATTRIBUTE_READONLY))
   {
@@ -1003,7 +1016,54 @@ bool CTempFile::MoveTo(CFSTR name, bool deleteDestBefore,
   */
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(Z7_QT_GUI)
+#ifndef _WIN32
+
+bool RemoveDirWithSubItems(const FString &path)
+{
+  struct stat st;
+  if (lstat(path, &st) != 0)
+    return false;
+  if (!S_ISDIR(st.st_mode)) // link to folder also is not followed
+  {
+    errno = ENOTDIR;
+    return false;
+  }
+  // archives can contain read-only folders
+  if ((st.st_mode & 0700) != 0700)
+    chmod(path, (st.st_mode & 07777) | 0700);
+  bool isError = false;
+  int lastError = 0;
+  {
+    FString prefix (path);
+    prefix.Add_PathSepar();
+    NFind::CEnumerator enumerator;
+    enumerator.SetDirPrefix(prefix);
+    NFind::CDirEntry de;
+    bool found;
+    while (enumerator.Next(de, found) && found)
+    {
+      const FString s = prefix + de.Name;
+      bool res = (unlink(s) == 0);
+      if (!res && (errno == EISDIR || errno == EPERM))
+        res = RemoveDirWithSubItems(s);
+      if (!res && !isError)
+      {
+        lastError = errno;
+        isError = true;
+      }
+    }
+  }
+  if (isError)
+  {
+    errno = lastError;
+    return false;
+  }
+  return RemoveDir(path);
+}
+
+#endif
+
 bool CTempDir::Create(CFSTR prefix)
 {
   if (!Remove())
@@ -1019,6 +1079,10 @@ bool CTempDir::Create(CFSTR prefix)
   _path = tempPath;
   _path += postfix;
   _mustBeDeleted = true;
+  #ifndef _WIN32
+  // another users must not see extracted files
+  chmod(_path, 0700);
+  #endif
   return true;
 }
 

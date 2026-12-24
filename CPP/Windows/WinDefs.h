@@ -5,7 +5,7 @@
 
 #include "../Common/MyWindows.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(Z7_QT_GUI)
 inline BOOL BoolToBOOL(bool v) { return (v ? TRUE: FALSE); }
 #endif
 

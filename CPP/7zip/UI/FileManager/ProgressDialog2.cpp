@@ -271,12 +271,19 @@ CProgressDialog::CProgressDialog():
     MainWindow(NULL)
 {
 
+  #ifndef _WIN32
+  _createDialogRequested = false;
+  #endif
   if (_dialogCreatedEvent.Create() != S_OK)
     throw 1334987;
   if (_createDialogEvent.Create() != S_OK)
     throw 1334987;
   // #ifdef __ITaskbarList3_INTERFACE_DEFINED__
+  #ifdef _WIN32
   CoCreateInstance(CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER, IID_ITaskbarList3, (void**)&_taskbarList);
+  #else
+  _taskbarList = Qw_CreateTaskbarList();
+  #endif
   if (_taskbarList)
     _taskbarList->HrInit();
   // #endif
@@ -967,11 +974,22 @@ INT_PTR CProgressDialog::Create(const UString &title, NWindows::CThread &thread,
     if (WaitMode)
     {
       CWaitCursor waitCursor;
+      #ifdef _WIN32
       HANDLE h[] = { thread, _createDialogEvent };
       
       const DWORD res2 = WaitForMultipleObjects(Z7_ARRAY_SIZE(h), h, FALSE, kCreateDelay);
       if (res2 == WAIT_OBJECT_0 && !Sync.ThereIsMessage())
         return 0;
+      #else
+      const DWORD startTime = GetTickCount();
+      while (!_needClose && !_createDialogRequested && GetTickCount() - startTime < kCreateDelay)
+        Qw_ProcessCallsFromThreads(5);
+      if (_needClose && !Sync.ThereIsMessage())
+      {
+        thread.Wait_Close();
+        return 0;
+      }
+      #endif
     }
     _title = title;
     BIG_DIALOG_SIZE(360, 192);
@@ -1151,7 +1169,9 @@ void CProgressDialog::SetPriorityText()
 void CProgressDialog::OnPriorityButton()
 {
   _background = !_background;
-  #ifndef UNDER_CE
+  #ifndef _WIN32
+  Qw_SetBackgroundPriority(_background);
+  #elif !defined(UNDER_CE)
   SetPriorityClass(GetCurrentProcess(), _background ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
   #endif
   SetPriorityText();

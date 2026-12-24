@@ -5,6 +5,37 @@
 
 #include "../Common/MyWindows.h"
 
+#ifndef _WIN32
+
+#include "../Common/MyString.h"
+
+namespace NWindows {
+
+/* params is a list of separated arguments here.
+   So there is no quoting, and names can contain any characters. */
+class CProcess  MY_UNCOPYABLE
+{
+  int _pid;
+public:
+  CProcess(): _pid(0) {}
+  // the process continues to work after destructor call.
+  ~CProcess() {}
+  bool IsCreated() const { return _pid > 0; }
+  int GetPid() const { return _pid; }
+  WRes Create(LPCWSTR imageName, const UStringVector &params, LPCWSTR curDir);
+  /* it opens file, folder or URL with default application of the desktop.
+     It returns false, if there is no application for that file.
+     if (mimeType != NULL), it uses the application for that type */
+  bool CreateForDocument(LPCWSTR path, LPCWSTR curDir, const char *mimeType = NULL);
+  // it can process messages of GUI, if it's called from GUI thread
+  DWORD Wait();
+  bool IsRunning();
+};
+
+}
+
+#else
+
 #ifndef Z7_OLD_WIN_SDK
 
 #if defined(__MINGW32__) || defined(__MINGW64__)
@@ -134,5 +165,7 @@ public:
 WRes MyCreateProcess(LPCWSTR imageName, const UString &params);
 
 }
+
+#endif // _WIN32
 
 #endif

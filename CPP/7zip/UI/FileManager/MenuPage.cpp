@@ -71,7 +71,7 @@ static const CContextMenuItem kMenuItems[] =
 };
 
 
-#if !defined(_WIN64)
+#if defined(_WIN32) && !defined(_WIN64)
 extern bool g_Is_Wow64;
 #endif
 
@@ -149,7 +149,14 @@ bool CMenuPage::OnInit()
 
     dll.wasChanged = false;
 
-    #ifndef _WIN64
+    #ifndef _WIN32
+    if (d != 0)
+    {
+      HideItem(dll.ctrl);
+      continue;
+    }
+    dll.Path = prefix;
+    #elif !defined(_WIN64)
     if (d != 0 && !g_Is_Wow64)
     {
       HideItem(dll.ctrl);
@@ -157,6 +164,7 @@ bool CMenuPage::OnInit()
     }
     #endif
 
+    #ifdef _WIN32
     FString &path = dll.Path;
     path = prefix;
     path += (d == 0 ? "7-zip.dll" :
@@ -174,8 +182,9 @@ bool CMenuPage::OnInit()
       EnableItem(dll.ctrl, false);
     }
     else
+    #endif
     {
-      dll.prevValue = CheckContextMenuHandler(fs2us(path), dll.wow);
+      dll.prevValue = CheckContextMenuHandler(fs2us(dll.Path), dll.wow);
       CheckButton(dll.ctrl, dll.prevValue);
     }
   }

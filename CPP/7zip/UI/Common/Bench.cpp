@@ -4031,6 +4031,10 @@ HRESULT Bench(
       UInt64 start = ::GetTimeCount();
       UInt32 sum = (UInt32)start;
       sum = CountCpuFreq(sum, (UInt32)(numMilCommands * 1000000 / kNumFreqCommands), g_BenchCpuFreqTemp);
+      #if !defined(_WIN32) && defined(__GNUC__)
+      // GCC can remove the loop, if (printCallback == NULL)
+      __asm__ volatile ("" : : "r" (sum));
+      #endif
       if (sum == 0xF1541213)
         if (printCallback)
           printCallback->Print("");

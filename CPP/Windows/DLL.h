@@ -85,6 +85,20 @@ public:
   ~CLibrary() { Free(); }
 
   HMODULE Get_HMODULE() const { return _module; }
+  #ifdef Z7_QT_GUI
+  bool IsLoaded() const { return (_module != NULL); }
+  void Attach(HMODULE m)
+  {
+    Free();
+    _module = m;
+  }
+  HMODULE Detach()
+  {
+    const HMODULE m = _module;
+    _module = NULL;
+    return m;
+  }
+  #endif
 
   bool Free() throw();
   bool Load(CFSTR path) throw();
