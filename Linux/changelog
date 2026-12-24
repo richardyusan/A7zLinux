@@ -1,3 +1,10 @@
+a7zlinux (26.06-2) unstable; urgency=medium
+
+  * .tgz package with install.sh and uninstall.sh for Fedora, Arch Linux,
+    openSUSE and other distributions.
+
+ -- Richard <37256826+richardyusan@users.noreply.github.com>  Thu, 24 Dec 2026 23:50:00 +0000
+
 a7zlinux (26.06-1) unstable; urgency=medium
 
   * APT repository. One package works in Ubuntu 22.04+ and Debian 12+.

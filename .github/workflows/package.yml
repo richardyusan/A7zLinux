@@ -1,4 +1,5 @@
-# Builds the .deb packages, checks them in Ubuntu and Debian, and publishes the APT repository.
+# Builds the .deb and .tgz packages, checks them in several distributions, and publishes
+# the APT repository.
 #
 # A new version is published, when main gets a new first line in Linux/changelog:
 #   a7zlinux (26.06-2) unstable; urgency=medium
@@ -104,6 +105,7 @@ jobs:
           key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')
           Linux/apt/make-repo.sh repo "$key"
           cat repo/Release repo/Packages
+      - run: for deb in repo/*.deb; do Linux/tgz/make-tgz.sh "$deb" repo; done
       - uses: actions/upload-artifact@v7
         with:
           name: apt-repository
@@ -128,11 +130,31 @@ jobs:
           name: apt-repository
           path: repo
       - run: >
-          docker run --rm -v "$PWD/repo:/repo:ro" -v "$PWD/Linux/apt:/scripts:ro"
-          ${{ matrix.image }} /scripts/test-install.sh file:/repo/
+          docker run --rm -v "$PWD/repo:/repo:ro" -v "$PWD/Linux:/scripts:ro"
+          ${{ matrix.image }} /scripts/apt/test-install.sh file:/repo/
+
+  test-tgz:
+    needs: repository
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['fedora:latest', 'archlinux:latest', 'opensuse/tumbleweed', 'ubuntu:22.04']
+        runner: [ubuntu-24.04]
+        include:
+          - { image: 'fedora:latest', runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apt-repository
+          path: repo
+      - run: >
+          docker run --rm -v "$PWD/repo:/repo:ro" -v "$PWD/Linux:/scripts:ro"
+          ${{ matrix.image }} /scripts/tgz/test-tgz.sh /repo
 
   publish:
-    needs: [version, test]
+    needs: [version, test, test-tgz]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -165,4 +187,4 @@ jobs:
         image: ['ubuntu:24.04', 'debian:13']
     steps:
       - uses: actions/checkout@v7
-      - run: docker run --rm -v "$PWD/Linux/apt:/scripts:ro" ${{ matrix.image }} /scripts/test-install.sh
+      - run: docker run --rm -v "$PWD/Linux:/scripts:ro" ${{ matrix.image }} /scripts/apt/test-install.sh
