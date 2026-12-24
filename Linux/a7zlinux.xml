@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- types of archives that are supported by 7-Zip, and that are not described (or that don't have the
+     extension) in shared-mime-info package -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-7zip-split">
+    <comment>split archive (first volume)</comment>
+    <comment xml:lang="id">arsip terbagi (volume pertama)</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.001"/>
+  </mime-type>
+  <mime-type type="application/x-7zip-fat">
+    <comment>FAT disk image</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.fat"/>
+  </mime-type>
+  <mime-type type="application/x-7zip-ntfs">
+    <comment>NTFS disk image</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.ntfs"/>
+  </mime-type>
+  <mime-type type="application/x-7zip-hfs">
+    <comment>HFS disk image</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.hfs"/>
+    <glob pattern="*.hfsx"/>
+  </mime-type>
+  <mime-type type="application/x-7zip-apfs">
+    <comment>APFS disk image</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.apfs"/>
+  </mime-type>
+  <mime-type type="application/x-bzip2"><glob pattern="*.bzip2"/></mime-type>
+  <mime-type type="application/gzip"><glob pattern="*.gzip"/></mime-type>
+  <mime-type type="application/x-compressed-tar"><glob pattern="*.tpz"/></mime-type>
+  <mime-type type="application/x-ms-wim"><glob pattern="*.esd"/></mime-type>
+  <mime-type type="application/vnd.squashfs"><glob pattern="*.squashfs"/></mime-type>
+</mime-info>

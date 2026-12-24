@@ -1,0 +1,98 @@
+# 7-Zip menu for Files (Nautilus), Nemo and Caja.
+# 7zFM creates the menu, and that extension only shows it.
+
+import json
+import os
+import subprocess
+
+from gi.repository import GLib, GObject
+
+# the file is installed to the folder of each file manager
+_path = os.path.abspath(__file__)
+if "nemo-python" in _path:
+    from gi.repository import Nemo as FM
+elif "caja-python" in _path:
+    from gi.repository import Caja as FM
+else:
+    from gi.repository import Nautilus as FM
+
+PROGRAM = "@A7Z_FULL_DIR@/7zFM"
+
+
+def _call(args, paths, **kwargs):
+    env = dict(os.environ)
+    # GNOME Files can be Wayland client, but 7-Zip selects the platform itself
+    env.pop("GDK_BACKEND", None)
+    return subprocess.Popen(
+        [PROGRAM, "--shell-menu"] + args,
+        stdin=subprocess.PIPE,
+        cwd="/",
+        env=env,
+        start_new_session=True,
+        **kwargs
+    ), b"".join(p + b"\0" for p in paths)
+
+
+class A7zLinuxMenu(GObject.GObject, FM.MenuProvider):
+    def __init__(self):
+        super().__init__()
+        self._count = 0
+
+    # Nautilus 43+ : (files). Another versions: (window, files)
+    def get_file_items(self, *args):
+        paths = []
+        for f in args[-1]:
+            location = f.get_location()
+            path = location.get_path() if location else None
+            if not path:
+                return []
+            paths.append(os.fsencode(path))
+        if not paths:
+            return []
+        try:
+            process, data = _call(["list"], paths, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                out = process.communicate(data, timeout=2)[0]
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                return []
+            entries = json.loads(out.decode("utf-8"))
+        except (OSError, ValueError):
+            return []
+        self._count = 0
+        return self._create_items(entries, paths)
+
+    def _create_items(self, entries, paths):
+        items = []
+        for entry in entries:
+            text = entry.get("text")
+            if not text:  # these menus don't support separators
+                continue
+            self._count += 1
+            # "_" is mnemonic in the label
+            item = FM.MenuItem(
+                name="A7zLinux::Item%d" % self._count,
+                label=text.replace("_", "__"),
+                tip="",
+                icon="a7zlinux" if entry.get("icon") else "",
+            )
+            if "menu" in entry:
+                submenu = FM.Menu()
+                for child in self._create_items(entry["menu"], paths):
+                    submenu.append_item(child)
+                item.set_submenu(submenu)
+            else:
+                item.connect("activate", self._run, entry["id"], paths)
+            items.append(item)
+        return items
+
+    def _run(self, _item, index, paths):
+        try:
+            process, data = _call(["run", str(index)], paths)
+            process.stdin.write(data)
+            process.stdin.close()
+            # it removes zombie process
+            GLib.timeout_add(1000, lambda: process.poll() is None)
+        except OSError:
+            pass

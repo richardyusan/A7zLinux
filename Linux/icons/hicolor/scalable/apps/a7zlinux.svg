@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- the icon of 7-Zip (FM.ico) in vector format -->
+  <path d="M2 7h44v34H2z"/>
+  <path fill="#fff" d="M5 10h38v28H5z"/>
+  <path d="M9 14h18v20H9z"/>
+  <path fill="#fff" d="M13 17h11v4l-4 4v6h-4v-7l4-4h-7z"/>
+  <path d="M30 20h9v4l-5 6v1h5v3h-9v-4l5-6v-1h-5z"/>
+</svg>
