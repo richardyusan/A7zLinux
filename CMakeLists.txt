@@ -330,7 +330,14 @@ install(FILES Linux/copyright DOC/License.txt DOC/readme.txt CPP/Qt/res/fonts/OF
 # ---------- cpack -G DEB ----------
 
 set(CPACK_PACKAGE_NAME a7zlinux)
+# the version of package (26.06-1) is from first line of changelog
+file(STRINGS Linux/changelog A7Z_CHANGELOG LIMIT_COUNT 1)
+if(NOT A7Z_CHANGELOG MATCHES "^a7zlinux \\(${PROJECT_VERSION}-([0-9]+)\\) ")
+  message(FATAL_ERROR "Linux/changelog must start with: a7zlinux (${PROJECT_VERSION}-N)")
+endif()
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_DEBIAN_PACKAGE_RELEASE ${CMAKE_MATCH_1})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Linux/changelog)
 set(CPACK_PACKAGE_CONTACT "Richard <37256826+richardyusan@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "7-Zip File Manager with original GUI for Linux")
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "A7zLinux is unofficial port of 7-Zip. The GUI looks and works like the
@@ -344,8 +351,8 @@ set(CPACK_DEBIAN_PACKAGE_SECTION utils)
 set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
 set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/richardyusan/a7zlinux")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "shared-mime-info")
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "python3-nautilus, libqt6svg6, xdg-utils, xwayland")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "shared-mime-info, qt6-qpa-plugins")
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "python3-nautilus, libqt6svg6, qt6-gtk-platformtheme, xdg-utils, xwayland")
 set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
 set(CPACK_STRIP_FILES ON)
 set(CPACK_GENERATOR DEB)

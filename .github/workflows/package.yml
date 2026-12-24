@@ -1,0 +1,168 @@
+# Builds the .deb packages, checks them in Ubuntu and Debian, and publishes the APT repository.
+#
+# A new version is published, when main gets a new first line in Linux/changelog:
+#   a7zlinux (26.06-2) unstable; urgency=medium
+# The files of APT repository are the assets of the latest GitHub release.
+#
+# The secret APT_SIGNING_KEY is the armored secret key of Linux/apt/a7zlinux.asc.
+# Pull requests are signed with a temporary key.
+
+name: Package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n '1s/^a7zlinux (\([0-9.]*-[0-9]*\)) .*/\1/p' Linux/changelog)
+          test -n "$version"
+          tag=v$version
+          publish=false
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "$tag is already published. To publish a new version, add it to Linux/changelog." >> "$GITHUB_STEP_SUMMARY"
+            else
+              publish=true
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    # the oldest supported system: the package works in newer systems too
+    container: ubuntu:22.04
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            g++ make cmake ninja-build qt6-base-dev libgl-dev file dpkg-dev git ca-certificates
+      - uses: actions/checkout@v7
+      - run: cmake -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr
+      - run: cmake --build build
+      - run: cd build && cpack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: build/a7zlinux_*.deb
+          if-no-files-found: error
+
+  repository:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          path: repo
+          merge-multiple: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
+      - name: Create temporary key
+        if: needs.version.outputs.publish != 'true'
+        run: gpg --batch --passphrase '' --quick-gen-key "Test key" ed25519 sign never
+      - name: Import key of the repository
+        if: needs.version.outputs.publish == 'true'
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::Add the secret APT_SIGNING_KEY in Settings > Secrets and variables > Actions, then run this workflow again."
+            exit 1
+          fi
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          # users trust the key from the repository, so it must be the same key
+          test "$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')" = \
+               "$(gpg --show-keys --with-colons Linux/apt/a7zlinux.asc | awk -F: '/^fpr/ { print $10; exit }')"
+      - run: |
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')
+          Linux/apt/make-repo.sh repo "$key"
+          cat repo/Release repo/Packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apt-repository
+          path: repo
+          if-no-files-found: error
+
+  test:
+    needs: repository
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+        runner: [ubuntu-24.04]
+        include:
+          - { image: 'ubuntu:24.04', runner: ubuntu-24.04-arm }
+          - { image: 'debian:13', runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apt-repository
+          path: repo
+      - run: >
+          docker run --rm -v "$PWD/repo:/repo:ro" -v "$PWD/Linux/apt:/scripts:ro"
+          ${{ matrix.image }} /scripts/test-install.sh file:/repo/
+
+  publish:
+    needs: [version, test]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apt-repository
+          path: repo
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          {
+            # the changes of this version
+            awk '/^a7zlinux \(/ { if (n++) exit; next } /^ -- / { next } { sub(/^  /, ""); print }' Linux/changelog
+            echo "How to install: https://github.com/$GITHUB_REPOSITORY#install"
+          } > notes.md
+          # the release becomes public only after all files are uploaded
+          gh release create "$TAG" repo/* --target "$GITHUB_SHA" --latest \
+            --title "A7zLinux ${TAG#v}" --notes-file notes.md
+
+  check-published:
+    needs: publish
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ['ubuntu:24.04', 'debian:13']
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD/Linux/apt:/scripts:ro" ${{ matrix.image }} /scripts/test-install.sh
