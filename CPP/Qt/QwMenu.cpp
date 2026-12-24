@@ -526,7 +526,7 @@ static CMenu *CreateSub(QWidget *parent, HMENU m, HWND owner, int pos)
 
 static void Fill(QMenu *q, HMENU m, HWND owner)
 {
-  const QList<QMenu *> oldMenus = q->findChildren<QMenu *>(Qt::FindDirectChildrenOnly);
+  const QList<QMenu *> oldMenus = q->findChildren<QMenu *>(QString(), Qt::FindDirectChildrenOnly);
   q->clear();
   for (QMenu *old: oldMenus)
     old->deleteLater();
@@ -596,7 +596,7 @@ static bool GetTriggeredId(QAction *a, UINT &id)
 
 void Qw_FillMenuBar(QMenuBar *bar, HMENU m, HWND owner)
 {
-  const QList<QMenu *> oldMenus = bar->findChildren<QMenu *>(Qt::FindDirectChildrenOnly);
+  const QList<QMenu *> oldMenus = bar->findChildren<QMenu *>(QString(), Qt::FindDirectChildrenOnly);
   bar->clear();
   for (QMenu *old: oldMenus)
     old->deleteLater();
