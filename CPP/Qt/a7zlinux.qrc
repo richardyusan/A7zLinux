@@ -46,6 +46,15 @@
     <file alias="usb-32.png">res/png/usb-32.png</file>
     <file alias="usb-48.png">res/png/usb-48.png</file>
   </qresource>
+  <qresource prefix="/app">
+    <file alias="16.png">../../Linux/icons/hicolor/16x16/apps/a7zlinux.png</file>
+    <file alias="24.png">../../Linux/icons/hicolor/24x24/apps/a7zlinux.png</file>
+    <file alias="32.png">../../Linux/icons/hicolor/32x32/apps/a7zlinux.png</file>
+    <file alias="48.png">../../Linux/icons/hicolor/48x48/apps/a7zlinux.png</file>
+    <file alias="64.png">../../Linux/icons/hicolor/64x64/apps/a7zlinux.png</file>
+    <file alias="128.png">../../Linux/icons/hicolor/128x128/apps/a7zlinux.png</file>
+    <file alias="256.png">../../Linux/icons/hicolor/256x256/apps/a7zlinux.png</file>
+  </qresource>
   <qresource prefix="/ico">
     <file alias="FM.ico">../7zip/UI/FileManager/FM.ico</file>
     <file alias="7zipLogo.ico">../7zip/UI/FileManager/7zipLogo.ico</file>

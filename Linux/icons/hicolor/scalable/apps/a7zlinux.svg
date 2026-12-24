@@ -1,8 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <!-- the icon of 7-Zip (FM.ico) in vector format -->
-  <path d="M2 7h44v34H2z"/>
-  <path fill="#fff" d="M5 10h38v28H5z"/>
-  <path d="M9 14h18v20H9z"/>
-  <path fill="#fff" d="M13 17h11v4l-4 4v6h-4v-7l4-4h-7z"/>
-  <path d="M30 20h9v4l-5 6v1h5v3h-9v-4l5-6v-1h-5z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>A7zLinux</title>
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd84d"/>
+      <stop offset="1" stop-color="#f9a51a"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c3cad6"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="32" width="208" height="204" rx="44" fill="#c96a08"/>
+  <rect x="24" y="20" width="208" height="204" rx="44" fill="url(#face)"/>
+  <path fill="#fff" fill-opacity=".5" d="M24 64 a44 44 0 0 1 44 -44 h120 a44 44 0 0 1 44 44 a44 41 0 0 0 -44 -41 h-120 a44 41 0 0 0 -44 41 z"/>
+  <path d="M81 74 H175 L133 158" fill="none" stroke="#1f2433" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(175 74) rotate(26.565)" fill="url(#metal)">
+    <rect x="-13" y="4" width="18" height="9" rx="2.7"/>
+    <rect x="-5" y="17" width="18" height="9" rx="2.7"/>
+    <rect x="-13" y="30" width="18" height="9" rx="2.7"/>
+    <rect x="-5" y="43" width="18" height="9" rx="2.7"/>
+    <rect x="-13" y="56" width="18" height="9" rx="2.7"/>
+    <rect x="-5" y="69" width="18" height="9" rx="2.7"/>
+    <path fill-rule="evenodd" d="M-10 119 h20 v26 a10 10 0 0 1 -20 0 z M-4 129 v15 a4 4 0 0 0 8 0 v-15 z"/>
+    <path d="M-20 80 h40 a7 7 0 0 1 7 8 l-4 26 a10 10 0 0 1 -10 9 h-26 a10 10 0 0 1 -10 -9 l-4 -26 a7 7 0 0 1 7 -8 z"/>
+    <rect x="-5.500" y="91" width="11" height="21" rx="5.500" fill="#1f2433"/>
+  </g>
 </svg>
