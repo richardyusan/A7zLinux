@@ -15,7 +15,19 @@ pid=$!
 n=0
 until xwininfo -root -tree | grep -F test.7z; do
   n=$((n + 1))
-  [ $n -lt 30 ] || { echo "ERROR: no window of 7zFM"; xwininfo -root -tree; exit 1; }
+  if [ $n -ge 30 ]; then
+    echo "ERROR: no window of 7zFM"
+    if kill -0 $pid; then
+      echo "7zFM is running, it waits in: $(cat /proc/$pid/wchan)"
+      grep -E '^(State|Threads)' /proc/$pid/status
+      ls -l /proc/$pid/fd
+      kill $pid
+    else
+      wait $pid || echo "7zFM exit code: $?"
+    fi
+    xwininfo -root -tree
+    exit 1
+  fi
   sleep 1
 done
 kill -0 $pid
